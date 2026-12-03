@@ -138,7 +138,7 @@ function Footer() {
 }
 
 function ProductCard({ product }: { product: Product }) {
-  const { add, wish, toggleWish } = useShopState();
+  const { add, wish, toggleWish, setCartOpen } = useShopState();
   const saved = wish.includes(product.id);
   return <article className="product-card group min-w-0">
     <div className="relative overflow-hidden rounded-[1.35rem] bg-[#ebe4d0]">
@@ -147,11 +147,14 @@ function ProductCard({ product }: { product: Product }) {
       </Link>
       {product.tag && <span className="absolute right-3 top-3 rounded-full bg-[#F2B84B] px-3 py-1 text-[10px] font-semibold text-[#3e4c36]">{product.tag}</span>}
       <button onClick={()=>toggleWish(product.id)} aria-label={saved?'إزالة من المفضلة':'أضف للمفضلة'} className={`absolute left-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#F6F0DC]/90 transition ${saved?'text-[#E68A6B]':'text-[#52765B]'}`}><Heart size={17} fill={saved?'currentColor':'none'}/></button>
-      <button onClick={()=>add(product)} className="absolute bottom-3 left-3 right-3 translate-y-2 rounded-full bg-[#52765B] py-2.5 text-sm font-medium text-[#F6F0DC] opacity-0 transition duration-300 hover:bg-[#405e48] group-hover:translate-y-0 group-hover:opacity-100 max-sm:translate-y-0 max-sm:opacity-100">أضف إلى السلة</button>
     </div>
     <Link href={`/product/${product.id}`} className="mt-3 block text-[11px] text-[#777a64] no-underline">{product.categoryName}</Link>
     <Link href={`/product/${product.id}`} className="mt-1 block text-base font-semibold text-[#344a39] no-underline">{product.name}</Link>
     <div className="mt-2 flex items-center justify-between"><span className="font-semibold text-[#52765B]">{money(product.price)}</span><span className="text-xs text-[#99927c]">{product.stock > 0 ? 'متوفر' : 'غير متوفر'}</span></div>
+    <button type="button" disabled={product.stock <= 0} onClick={() => { add(product); setCartOpen(true); }}
+      className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-[#52765B] px-4 py-3 text-sm font-medium text-[#F6F0DC] transition hover:bg-[#405e48] disabled:cursor-not-allowed disabled:bg-[#9aa69a]">
+      <ShoppingBag size={16}/>{product.stock > 0 ? 'أضف إلى السلة' : 'نفد المخزون'}
+    </button>
   </article>;
 }
 

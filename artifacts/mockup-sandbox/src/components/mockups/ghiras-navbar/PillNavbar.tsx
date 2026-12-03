@@ -41,7 +41,7 @@ export function PillNavbar() {
               <a href="/shop" aria-label="بحث في المتجر" className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45"><Search size={19} /></a>
               <a href="/wishlist" aria-label="المفضلة" className="relative grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45"><Heart size={19} /></a>
               <a href="/sign-in" aria-label="حسابي" className="hidden h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45 sm:grid"><UserRound size={19} /></a>
-              <button aria-label="فتح السلة" className="grid h-10 w-10 place-items-center rounded-full bg-[#52765B] text-white transition hover:bg-[#405e48]"><ShoppingBag size={18} /></button>
+              <button aria-label="فتح السلة" className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45"><ShoppingBag size={18} /></button>
               <button className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45 md:hidden" aria-label={mobileNav ? 'إغلاق القائمة' : 'فتح القائمة'} aria-expanded={mobileNav} onClick={() => setMobileNav(!mobileNav)}>
                 {mobileNav ? <X size={20} /> : <Menu size={20} />}
               </button>
