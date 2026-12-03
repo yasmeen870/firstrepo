@@ -78,27 +78,49 @@ function Header() {
   const [mobileNav, setMobileNav] = useState(false);
   const { cart, wish, setCartOpen } = useShopState();
   const { isSignedIn } = useUser();
+  const [location] = useLocation();
+  const [hash, setHash] = useState(() => window.location.hash);
+  useEffect(() => {
+    const syncHash = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
   const links = [['الرئيسية', '/'], ['المتجر', '/shop'], ['دليل الزراعة', '/#journal'], ['عن غراس', '/#about']];
+  const path = location.split(/[?#]/)[0] || '/';
+  const activeHash = location.includes('#') ? `#${location.split('#')[1].split('?')[0]}` : hash;
+  const isActive = (href: string) => {
+    if (href === '/') return path === '/' && !activeHash;
+    if (href === '/shop') return path === '/shop' || path.startsWith('/product/');
+    if (href === '/#journal') return path.startsWith('/guide/') || (path === '/' && activeHash === '#journal');
+    if (href === '/#about') return path === '/' && activeHash === '#about';
+    return path === href;
+  };
+  const navLinkClass = (href: string) => `rounded-full px-4 py-2.5 text-sm no-underline transition-colors ${isActive(href) ? 'bg-[#D5DF79] font-semibold text-[#52765B]' : 'text-[#52765B] hover:bg-[#D5DF79]/45'}`;
   return <>
     <div className="bg-[#52765B] px-4 py-2 text-center text-xs text-[#F6F0DC]">توصيل داخل الكويت <span className="mx-2 text-[#F2B84B]">·</span> الدفع عند الاستلام</div>
-    <header className="sticky top-0 z-40 border-b border-[#ded7c3] bg-[#FCFBF7]/95 backdrop-blur-md">
-      <div className="page-wrap flex h-[78px] items-center justify-between gap-5">
-        <button className="md:hidden rounded-full p-2" aria-label="فتح القائمة" onClick={() => setMobileNav(!mobileNav)}><Menu size={22}/></button>
+    <header className="sticky top-0 z-40 bg-transparent px-3 pt-3 md:px-5 md:pt-4">
+      <div className="mx-auto max-w-[1180px]">
+        <nav aria-label="التنقل الرئيسي" className="flex min-h-[68px] items-center justify-between gap-2 rounded-full bg-white px-4 py-2 shadow-[0_12px_34px_rgba(49,75,57,0.12)] ring-1 ring-[#52765B]/10 md:min-h-[76px] md:px-7">
         <Link href="/" className="flex items-center gap-2 text-[#52765B] no-underline">
-          <span className="serif text-[34px] font-semibold leading-none">غراس</span>
-          <span className="hidden border-r border-[#cfc7b1] pr-2 text-[10px] leading-4 text-[#777a64] sm:block">مساحة تنمو<br/>معك</span>
+          <span className="serif text-[30px] font-semibold leading-none md:text-[34px]">غراس</span>
+          <span className="hidden border-r border-[#d7dfd3] pr-2 text-[10px] leading-4 text-[#777a64] sm:block">مساحة تنمو<br/>معك</span>
         </Link>
-        <nav className="hidden items-center gap-8 md:flex">
-          {links.map(([label, href]) => <Link key={href} href={href} className="text-sm text-[#455849] no-underline transition-colors hover:text-[#E68A6B]">{label}</Link>)}
-        </nav>
-        <div className="flex items-center gap-1.5">
-          <Link href="/shop" aria-label="بحث في المتجر" className="rounded-full p-2.5 text-[#415545] hover:bg-[#ece6d4]"><Search size={19}/></Link>
-          <Link href="/wishlist" aria-label="المفضلة" className="relative rounded-full p-2.5 text-[#415545] hover:bg-[#ece6d4]"><Heart size={19}/>{wish.length > 0 && <b className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[#E68A6B] px-1 text-[9px] text-white">{wish.length}</b>}</Link>
-          <Link href={isSignedIn ? '/account' : '/sign-in'} aria-label="حسابي" className="hidden rounded-full p-2.5 text-[#415545] hover:bg-[#ece6d4] sm:block"><UserRound size={19}/></Link>
-          <button onClick={() => setCartOpen(true)} aria-label="فتح السلة" className="relative rounded-full bg-[#52765B] p-3 text-[#F6F0DC] transition hover:bg-[#405e48]"><ShoppingBag size={18}/>{cart.length > 0 && <b className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#E68A6B] px-1 text-[9px] text-white">{cart.reduce((n,l)=>n+l.quantity,0)}</b>}</button>
+        <div className="hidden items-center gap-1 md:flex">
+          {links.map(([label, href]) => <Link key={href} href={href} aria-current={isActive(href) ? 'page' : undefined} className={navLinkClass(href)}>{label}</Link>)}
         </div>
+        <div className="flex shrink-0 items-center gap-0.5 text-[#52765B] sm:gap-1">
+          <Link href="/shop" aria-label="بحث في المتجر" className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45"><Search size={19}/></Link>
+          <Link href="/wishlist" aria-label="المفضلة" className="relative grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45"><Heart size={19}/>{wish.length > 0 && <b className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[#E68A6B] px-1 text-[9px] text-white">{wish.length}</b>}</Link>
+          <Link href={isSignedIn ? '/account' : '/sign-in'} aria-label="حسابي" className="hidden h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45 sm:grid"><UserRound size={19}/></Link>
+          <button onClick={() => setCartOpen(true)} aria-label="فتح السلة" className="relative grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45"><ShoppingBag size={18}/>{cart.length > 0 && <b className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#E68A6B] px-1 text-[9px] text-white">{cart.reduce((n,l)=>n+l.quantity,0)}</b>}</button>
+          <button className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45 md:hidden" aria-label={mobileNav ? 'إغلاق القائمة' : 'فتح القائمة'} aria-expanded={mobileNav} onClick={() => setMobileNav(!mobileNav)}>{mobileNav ? <X size={20}/> : <Menu size={20}/>}</button>
+        </div>
+        </nav>
+        {mobileNav && <nav aria-label="التنقل على الهاتف" className="mt-2 rounded-[1.75rem] bg-white p-2 shadow-[0_12px_34px_rgba(49,75,57,0.12)] ring-1 ring-[#52765B]/10 md:hidden">
+          {links.map(([label, href]) => <Link onClick={() => setMobileNav(false)} key={href} href={href} aria-current={isActive(href) ? 'page' : undefined} className={`mb-1 block rounded-full px-5 py-3 text-sm no-underline last:mb-0 ${isActive(href) ? 'bg-[#D5DF79] font-semibold text-[#52765B]' : 'text-[#52765B] hover:bg-[#D5DF79]/45'}`}>{label}</Link>)}
+          <Link onClick={() => setMobileNav(false)} href={isSignedIn ? '/account' : '/sign-in'} className="block rounded-full px-5 py-3 text-sm text-[#52765B] no-underline hover:bg-[#D5DF79]/45">حسابي</Link>
+        </nav>}
       </div>
-      {mobileNav && <nav className="border-t border-[#ded7c3] bg-[#F6F0DC] px-5 py-4 md:hidden">{links.map(([label,href])=><Link onClick={()=>setMobileNav(false)} key={href} href={href} className="block border-b border-[#e7e0ce] py-3 text-sm text-[#455849] no-underline">{label}</Link>)}<Link href={isSignedIn?'/account':'/sign-in'} className="block py-3 text-sm text-[#455849] no-underline">حسابي</Link></nav>}
     </header>
   </>;
 }

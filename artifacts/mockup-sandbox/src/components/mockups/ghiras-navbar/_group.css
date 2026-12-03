@@ -1,0 +1,43 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Playfair+Display:wght@500;600&display=swap');
+
+:root {
+  --background: 52 55% 98%;
+  --foreground: 145 20% 20%;
+  --card: 50 58% 99%;
+  --card-foreground: 145 20% 20%;
+  --border: 42 24% 81%;
+  --input: 42 24% 81%;
+  --primary: 137 18% 39%;
+  --primary-foreground: 45 58% 96%;
+  --secondary: 16 67% 66%;
+  --secondary-foreground: 145 20% 20%;
+  --muted: 48 37% 86%;
+  --muted-foreground: 145 10% 43%;
+  --accent: 69 58% 67%;
+  --accent-foreground: 145 20% 20%;
+  --ring: 137 18% 39%;
+  --app-font-sans: 'IBM Plex Sans Arabic', 'DM Sans', sans-serif;
+  --app-font-serif: 'Playfair Display', serif;
+  --app-font-mono: 'DM Sans', monospace;
+  --radius: 1.2rem;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  color: hsl(var(--foreground));
+  background: #fcfbf7;
+  font-family: var(--app-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.page-wrap {
+  width: min(1320px, calc(100% - 64px));
+  margin-inline: auto;
+}
+
+.serif { font-family: var(--app-font-serif); }
+
+@media (max-width: 767px) {
+  .page-wrap { width: calc(100% - 36px); }
+}
