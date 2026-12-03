@@ -8,7 +8,7 @@ import {
   useCreateOrder, useGetOrder, useGetProduct, useGetStorefront, useListOrders, useListProducts,
   type ListProductsParams, type Order, type Product,
 } from '@workspace/api-client-react';
-import { Link, Route, Router as WouterRouter, Switch, useLocation, useParams } from 'wouter';
+import { Link, Route, Router as WouterRouter, Switch, useLocation, useParams, useSearch } from 'wouter';
 import {
   ArrowLeft, ArrowUpLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Heart, Leaf, Menu, Minus,
   PackageCheck, Plus, Search, ShoppingBag, SlidersHorizontal, Sprout, UserRound, X, Truck,
@@ -24,6 +24,7 @@ const queryClient = new QueryClient();
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
+const isOffer = (product: Product) => product.tag === 'عرض خاص' || (product.oldPrice != null && product.oldPrice > product.price);
 const ghirasClerkLocalization = {
   ...arSA,
   formFieldInputPlaceholder__emailAddress: 'أدخل بريدك الإلكتروني',
@@ -76,16 +77,89 @@ function useShopState() {
 
 function Header() {
   const [mobileNav, setMobileNav] = useState(false);
+  const [storeMenuOpen, setStoreMenuOpen] = useState(false);
+  const [mobileStoreOpen, setMobileStoreOpen] = useState(false);
   const { cart, wish, setCartOpen } = useShopState();
   const { isSignedIn } = useUser();
   const [location] = useLocation();
   const [hash, setHash] = useState(() => window.location.hash);
+  const [navVisible, setNavVisible] = useState(true);
+  const navRef = useRef<HTMLElement | null>(null);
+  const storeMenuRef = useRef<HTMLDivElement | null>(null);
+  const storeMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     const syncHash = () => setHash(window.location.hash);
     window.addEventListener('hashchange', syncHash);
     return () => window.removeEventListener('hashchange', syncHash);
   }, []);
-  const links = [['الرئيسية', '/'], ['المتجر', '/shop'], ['دليل الزراعة', '/#journal'], ['عن غراس', '/#about']];
+  useEffect(() => {
+    if (!storeMenuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!storeMenuRef.current?.contains(event.target as Node)) setStoreMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setStoreMenuOpen(false);
+        storeMenuButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [storeMenuOpen]);
+  useEffect(() => {
+    if (!mobileStoreOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileStoreOpen(false);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [mobileStoreOpen]);
+  useEffect(() => {
+    let previousY = window.scrollY;
+    let accumulatedDelta = 0;
+    let frame = 0;
+    const syncVisibility = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        const currentY = Math.max(window.scrollY, 0);
+        const delta = currentY - previousY;
+        previousY = currentY;
+        if (currentY <= 48 || mobileNav || navRef.current?.contains(document.activeElement)) {
+          accumulatedDelta = 0;
+          setNavVisible(true);
+          return;
+        }
+        if (Math.sign(accumulatedDelta) !== Math.sign(delta)) accumulatedDelta = delta;
+        else accumulatedDelta += delta;
+        if (accumulatedDelta >= 12) {
+          setNavVisible(false);
+          accumulatedDelta = 0;
+        } else if (accumulatedDelta <= -12) {
+          setNavVisible(true);
+          accumulatedDelta = 0;
+        }
+      });
+    };
+    window.addEventListener('scroll', syncVisibility, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', syncVisibility);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [mobileNav]);
+  const links = [['الرئيسية', '/'], ['المتجر', '/shop'], ['دليل الزراعة', '/#journal']];
+  const storeCategories = [
+    ['نباتات وشتلات', 'plants'],
+    ['بذور', 'seeds'],
+    ['التربة والأسمدة', 'soil'],
+    ['الأصص', 'pots'],
+    ['أدوات الزراعة', 'tools'],
+    ['معدات الري', 'irrigation'],
+  ];
   const path = location.split(/[?#]/)[0] || '/';
   const activeHash = location.includes('#') ? `#${location.split('#')[1].split('?')[0]}` : hash;
   const isActive = (href: string) => {
@@ -98,7 +172,12 @@ function Header() {
   const navLinkClass = (href: string) => `rounded-full px-4 py-2.5 text-sm no-underline transition-colors ${isActive(href) ? 'bg-[#D5DF79] font-semibold text-[#52765B]' : 'text-[#52765B] hover:bg-[#D5DF79]/45'}`;
   return <>
     <div className="bg-[#52765B] px-4 py-2 text-center text-xs text-[#F6F0DC]">توصيل داخل الكويت <span className="mx-2 text-[#F2B84B]">·</span> الدفع عند الاستلام</div>
-    <header className="sticky top-0 z-40 bg-transparent px-3 pt-3 md:px-5 md:pt-4">
+    <header
+      ref={navRef}
+      onPointerEnter={(event) => { if (event.pointerType !== 'touch') setNavVisible(true); }}
+      onFocusCapture={() => setNavVisible(true)}
+      className={`sticky top-0 z-40 bg-transparent px-3 pt-3 transition-transform duration-300 ease-out will-change-transform motion-reduce:transition-none md:px-5 md:pt-4 ${navVisible ? 'translate-y-0' : '-translate-y-full'}`}
+    >
       <div className="mx-auto max-w-[1180px]">
         <nav aria-label="التنقل الرئيسي" className="flex min-h-[68px] items-center justify-between gap-2 rounded-full bg-white px-4 py-2 shadow-[0_12px_34px_rgba(49,75,57,0.12)] ring-1 ring-[#52765B]/10 md:min-h-[76px] md:px-7">
         <Link href="/" className="flex items-center gap-2 text-[#52765B] no-underline">
@@ -106,19 +185,41 @@ function Header() {
           <span className="hidden border-r border-[#d7dfd3] pr-2 text-[10px] leading-4 text-[#777a64] sm:block">مساحة تنمو<br/>معك</span>
         </Link>
         <div className="hidden items-center gap-1 md:flex">
-          {links.map(([label, href]) => <Link key={href} href={href} aria-current={isActive(href) ? 'page' : undefined} className={navLinkClass(href)}>{label}</Link>)}
+          {links.filter(([label]) => label !== 'المتجر').map(([label, href]) => <Link key={href} href={href} aria-current={isActive(href) ? 'page' : undefined} className={navLinkClass(href)}>{label}</Link>)}
+          <div ref={storeMenuRef} className="relative">
+            <button ref={storeMenuButtonRef} type="button" aria-expanded={storeMenuOpen} aria-controls="desktop-store-categories" aria-current={isActive('/shop') ? 'page' : undefined}
+              onClick={() => setStoreMenuOpen((open) => !open)}
+              className={`${navLinkClass('/shop')} flex items-center gap-2`}>
+              المتجر <ChevronDown size={15} className={`transition-transform ${storeMenuOpen ? 'rotate-180' : ''}`}/>
+            </button>
+            {storeMenuOpen && <div id="desktop-store-categories" className="absolute right-0 top-full z-50 mt-3 w-64 rounded-2xl border border-[#52765B]/10 bg-white p-2 shadow-[0_14px_38px_rgba(49,75,57,0.16)]">
+              <Link href="/shop" onClick={() => setStoreMenuOpen(false)} className="block rounded-xl px-4 py-3 text-sm font-semibold text-[#52765B] no-underline transition-colors hover:bg-[#D5DF79]/45">جميع المنتجات</Link>
+              <div className="my-1 border-t border-[#ded7c3]"/>
+              {storeCategories.map(([label, category]) => <Link key={category} href={`/shop?category=${category}`} onClick={() => setStoreMenuOpen(false)} className="block rounded-xl px-4 py-2.5 text-sm text-[#52765B] no-underline transition-colors hover:bg-[#D5DF79]/45">{label}</Link>)}
+            </div>}
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-0.5 text-[#52765B] sm:gap-1">
           <Link href="/shop" aria-label="بحث في المتجر" className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45"><Search size={19}/></Link>
           <Link href="/wishlist" aria-label="المفضلة" className="relative grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45"><Heart size={19}/>{wish.length > 0 && <b className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[#E68A6B] px-1 text-[9px] text-white">{wish.length}</b>}</Link>
           <Link href={isSignedIn ? '/account' : '/sign-in'} aria-label="حسابي" className="hidden h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45 sm:grid"><UserRound size={19}/></Link>
           <button onClick={() => setCartOpen(true)} aria-label="فتح السلة" className="relative grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45"><ShoppingBag size={18}/>{cart.length > 0 && <b className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#E68A6B] px-1 text-[9px] text-white">{cart.reduce((n,l)=>n+l.quantity,0)}</b>}</button>
-          <button className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45 md:hidden" aria-label={mobileNav ? 'إغلاق القائمة' : 'فتح القائمة'} aria-expanded={mobileNav} onClick={() => setMobileNav(!mobileNav)}>{mobileNav ? <X size={20}/> : <Menu size={20}/>}</button>
+          <button className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45 md:hidden" aria-label={mobileNav ? 'إغلاق القائمة' : 'فتح القائمة'} aria-expanded={mobileNav} onClick={() => { setMobileNav(!mobileNav); setMobileStoreOpen(false); }}>{mobileNav ? <X size={20}/> : <Menu size={20}/>}</button>
         </div>
         </nav>
         {mobileNav && <nav aria-label="التنقل على الهاتف" className="mt-2 rounded-[1.75rem] bg-white p-2 shadow-[0_12px_34px_rgba(49,75,57,0.12)] ring-1 ring-[#52765B]/10 md:hidden">
-          {links.map(([label, href]) => <Link onClick={() => setMobileNav(false)} key={href} href={href} aria-current={isActive(href) ? 'page' : undefined} className={`mb-1 block rounded-full px-5 py-3 text-sm no-underline last:mb-0 ${isActive(href) ? 'bg-[#D5DF79] font-semibold text-[#52765B]' : 'text-[#52765B] hover:bg-[#D5DF79]/45'}`}>{label}</Link>)}
-          <Link onClick={() => setMobileNav(false)} href={isSignedIn ? '/account' : '/sign-in'} className="block rounded-full px-5 py-3 text-sm text-[#52765B] no-underline hover:bg-[#D5DF79]/45">حسابي</Link>
+          {links.map(([label, href]) => label === 'المتجر' ? <div key={href} className="mb-1">
+            <button type="button" aria-expanded={mobileStoreOpen} aria-controls="mobile-store-categories" aria-current={isActive('/shop') ? 'page' : undefined}
+              onClick={() => setMobileStoreOpen((open) => !open)}
+              className={`flex w-full items-center justify-between rounded-full px-5 py-3 text-sm transition-colors ${isActive('/shop') ? 'bg-[#D5DF79] font-semibold text-[#52765B]' : 'text-[#52765B] hover:bg-[#D5DF79]/45'}`}>
+              المتجر <ChevronDown size={16} className={`transition-transform ${mobileStoreOpen ? 'rotate-180' : ''}`}/>
+            </button>
+            {mobileStoreOpen && <div id="mobile-store-categories" className="mb-2 mr-4 border-r border-[#D5DF79] pr-3">
+              <Link href="/shop" onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} className="block rounded-full px-4 py-2.5 text-sm font-semibold text-[#52765B] no-underline hover:bg-[#D5DF79]/45">جميع المنتجات</Link>
+              {storeCategories.map(([categoryLabel, category]) => <Link key={category} href={`/shop?category=${category}`} onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} className="block rounded-full px-4 py-2.5 text-sm text-[#52765B] no-underline hover:bg-[#D5DF79]/45">{categoryLabel}</Link>)}
+            </div>}
+          </div> : <Link onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} key={href} href={href} aria-current={isActive(href) ? 'page' : undefined} className={`mb-1 block rounded-full px-5 py-3 text-sm no-underline last:mb-0 ${isActive(href) ? 'bg-[#D5DF79] font-semibold text-[#52765B]' : 'text-[#52765B] hover:bg-[#D5DF79]/45'}`}>{label}</Link>)}
+          <Link onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} href={isSignedIn ? '/account' : '/sign-in'} className="block rounded-full px-5 py-3 text-sm text-[#52765B] no-underline hover:bg-[#D5DF79]/45">حسابي</Link>
         </nav>}
       </div>
     </header>
@@ -140,20 +241,21 @@ function Footer() {
 function ProductCard({ product }: { product: Product }) {
   const { add, wish, toggleWish, setCartOpen } = useShopState();
   const saved = wish.includes(product.id);
+  const offer = isOffer(product);
   return <article className="product-card group min-w-0">
     <div className="relative overflow-hidden rounded-[1.35rem] bg-[#ebe4d0]">
       <Link href={`/product/${product.id}`} className="block aspect-[4/4.5] overflow-hidden">
         <img src={product.image} alt={product.name} loading="lazy" className="product-image h-full w-full object-cover"/>
       </Link>
-      {product.tag && <span className="absolute right-3 top-3 rounded-full bg-[#F2B84B] px-3 py-1 text-[10px] font-semibold text-[#3e4c36]">{product.tag}</span>}
+      {product.tag && <span className={`absolute right-3 top-3 rounded-full px-3 py-1 text-[10px] font-semibold ${offer ? 'bg-[#E68A6B] text-[#1d3025]' : 'bg-[#F2B84B] text-[#3e4c36]'}`}>{product.tag}</span>}
       <button onClick={()=>toggleWish(product.id)} aria-label={saved?'إزالة من المفضلة':'أضف للمفضلة'} className={`absolute left-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#F6F0DC]/90 transition ${saved?'text-[#E68A6B]':'text-[#52765B]'}`}><Heart size={17} fill={saved?'currentColor':'none'}/></button>
     </div>
     <Link href={`/product/${product.id}`} className="mt-3 block text-[11px] text-[#777a64] no-underline">{product.categoryName}</Link>
     <Link href={`/product/${product.id}`} className="mt-1 block text-base font-semibold text-[#344a39] no-underline">{product.name}</Link>
     <div className="mt-2 flex items-center justify-between"><span className="font-semibold text-[#52765B]">{money(product.price)}</span><span className="text-xs text-[#99927c]">{product.stock > 0 ? 'متوفر' : 'غير متوفر'}</span></div>
     <button type="button" disabled={product.stock <= 0} onClick={() => { add(product); setCartOpen(true); }}
-      className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-[#52765B] px-4 py-3 text-sm font-medium text-[#F6F0DC] transition hover:bg-[#405e48] disabled:cursor-not-allowed disabled:bg-[#9aa69a]">
-      <ShoppingBag size={16}/>{product.stock > 0 ? 'أضف إلى السلة' : 'نفد المخزون'}
+      className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-[#52765B] px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-[#405e48] disabled:cursor-not-allowed disabled:bg-[#9aa69a]">
+      <ShoppingBag size={16}/>{product.stock > 0 ? 'أضف للسلة' : 'نفد المخزون'}
     </button>
   </article>;
 }
@@ -168,27 +270,37 @@ function ErrorPanel({ retry }: { retry: () => void }) { return <div className="r
 function HomePage() {
   const query = useGetStorefront({ query: { queryKey: getGetStorefrontQueryKey() } });
   const storefront = query.data;
+  const essentialCategoryIds = ['plants', 'seeds', 'soil', 'pots'];
+  const essentialCategories = storefront?.categories.filter((category) => essentialCategoryIds.includes(category.id)) ?? [];
   return <><Header/>
     <main>
-      <section className="page-wrap relative mt-5 overflow-hidden rounded-[2rem] bg-[#dfe3c8]">
-        <img src="/garden-hero.jpg" alt="حديقة منزلية مضاءة بالشمس" className="absolute inset-0 h-full w-full object-cover"/>
+      <section className="page-wrap relative mt-5 aspect-video overflow-hidden rounded-[2rem] bg-[#dfe3c8]">
+        <img src="/garden-hero.jpg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover"/>
+        <video autoPlay loop muted playsInline preload="metadata" poster="/garden-hero.jpg" aria-hidden="true" tabIndex={-1} className="absolute inset-0 h-full w-full object-cover object-[center_32%] motion-reduce:hidden">
+          <source src="/hero-planting.mp4" type="video/mp4"/>
+        </video>
         <div className="absolute inset-0 bg-gradient-to-l from-[#f2eedf]/95 via-[#f2eedf]/75 to-transparent"/>
-        <div className="relative flex min-h-[490px] items-center px-7 py-14 md:min-h-[590px] md:px-16">
+        <div className="relative flex h-full items-center px-4 py-3 sm:px-7 sm:py-6 lg:px-16">
           <div className="max-w-[510px] fade-up">
-            <p className="eyebrow mb-5 text-[#E68A6B]">من شرفة صغيرة تبدأ الحكاية</p>
-            <h1 className="serif text-[46px] font-medium leading-[1.2] text-[#314b39] md:text-[68px]">ازرع شيئاً<br/>يُشبهك.</h1>
-            <p className="mt-5 max-w-md text-base leading-8 text-[#455849] md:text-lg">كل ما تحتاجه لتمنح نباتاتك بداية طيبة — من أول بذرة وحتى أول ثمرة.</p>
-            <div className="mt-8 flex flex-wrap gap-3"><Link href="/shop" className="flex items-center gap-3 rounded-full bg-[#52765B] px-7 py-3.5 text-sm text-[#F6F0DC] no-underline transition hover:bg-[#405e48]">ابدأ جولتك <ArrowLeft size={16}/></Link><a href="#categories" className="rounded-full border border-[#52765B]/40 px-7 py-3.5 text-sm text-[#405e48] no-underline">اكتشف الأقسام</a></div>
-            <div className="mt-10 flex items-center gap-4 text-xs text-[#5e6d58]"><span className="flex items-center gap-1.5"><Truck size={16}/> توصيل داخل الكويت</span><i className="h-1 w-1 rounded-full bg-[#E68A6B]"/><span>اختيارات تنمو معك</span></div>
+            <p className="eyebrow mb-2 text-[#E68A6B] sm:mb-4">من شرفة صغيرة تبدأ الحكاية</p>
+            <h1 className="serif text-[30px] font-medium leading-[1.15] text-[#314b39] sm:text-[46px] md:text-[54px] lg:text-[68px]">ازرع شيئاً<br/>يُشبهك.</h1>
+            <p className="mt-4 hidden max-w-md text-base leading-8 text-[#455849] md:block lg:text-lg">كل ما تحتاجه لتمنح نباتاتك بداية طيبة — من أول بذرة وحتى أول ثمرة.</p>
+            <div className="mt-3 flex flex-wrap gap-2 sm:mt-6 sm:gap-3"><Link href="/shop" className="flex items-center gap-2 rounded-full bg-[#52765B] px-5 py-2.5 text-xs text-[#F6F0DC] no-underline transition hover:bg-[#405e48] sm:gap-3 sm:px-7 sm:py-3.5 sm:text-sm">Shop now <ArrowLeft size={16}/></Link><a href="#categories" className="hidden rounded-full border border-[#52765B]/40 px-7 py-3.5 text-sm text-[#405e48] no-underline sm:inline-flex">اكتشف الأقسام</a></div>
+            <div className="mt-8 hidden items-center gap-4 text-xs text-[#5e6d58] lg:flex"><span className="flex items-center gap-1.5"><Truck size={16}/> توصيل داخل الكويت</span><i className="h-1 w-1 rounded-full bg-[#E68A6B]"/><span>اختيارات تنمو معك</span></div>
           </div>
           <div className="absolute bottom-7 left-8 hidden text-left text-xs leading-6 text-[#415545] md:block"><span className="serif block text-2xl">01 / 04</span>لحظة هدوء<br/>في حديقتك</div>
         </div>
       </section>
-      <section id="categories" className="page-wrap py-20 md:py-28">
-        <SectionTitle eyebrow="مساحة لكل شغف" title="تسوّق حسب احتياجك" link="/shop"/>
-        {query.isLoading ? <div className="grid grid-cols-2 gap-4 md:grid-cols-4">{[1,2,3,4].map(n=><div key={n} className="aspect-[.9] animate-pulse rounded-[1.5rem] bg-[#e9e2d1]"/>)}</div> :
-          query.isError ? <ErrorPanel retry={()=>query.refetch()}/> :
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">{(storefront?.categories || []).map((cat,i)=><Link key={cat.id} href={`/shop?category=${encodeURIComponent(cat.id)}`} className={`group relative aspect-[.9] overflow-hidden rounded-[1.5rem] bg-[#e4e3c9] no-underline ${i===1?'md:mt-10':''}`}><img src={cat.image} alt={cat.name} className="h-full w-full object-cover transition duration-700 group-hover:scale-105"/><div className="absolute inset-0 bg-gradient-to-t from-[#263d2e]/75 via-transparent to-transparent"/><div className="absolute bottom-4 right-4 text-[#fff9e9] md:bottom-6 md:right-6"><span className="mb-1 block text-xs text-[#e8ddb9]">{cat.count} منتج</span><h3 className="text-lg font-semibold md:text-2xl">{cat.name}</h3></div><ArrowUpLeft className="absolute left-4 top-4 text-white opacity-0 transition group-hover:opacity-100"/></Link>)}</div>}
+      <section id="categories" className="mt-12 bg-[#314b39] py-16 md:mt-16 md:py-24">
+        <div className="page-wrap">
+          <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 md:mb-10">
+            <div><p className="eyebrow mb-2 text-[#E68A6B]">مساحة لكل شغف</p><h2 className="serif text-3xl font-medium text-[#FCFBF7] md:text-[40px]">تسوّق حسب احتياجك</h2></div>
+            <Link href="/shop" className="inline-flex items-center gap-2 text-sm text-[#D5DF79] no-underline transition-colors hover:text-white">اكتشف كل المنتجات <ArrowLeft size={16}/></Link>
+          </div>
+          {query.isLoading ? <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 xl:gap-5">{[1,2,3,4].map(n=><div key={n} className="aspect-[4/4.5] animate-pulse rounded-[1.5rem] bg-white/10"/>)}</div> :
+            query.isError ? <ErrorPanel retry={()=>query.refetch()}/> :
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 xl:gap-5">{essentialCategories.map((cat)=><Link key={cat.id} href={`/shop?category=${encodeURIComponent(cat.id)}`} className="group relative block aspect-[4/4.5] overflow-hidden rounded-[1.5rem] bg-[#e4e3c9] no-underline ring-1 ring-white/10 transition hover:ring-[#D5DF79]/70"><img src={cat.image} alt={cat.name} className="h-full w-full object-cover transition duration-700 group-hover:scale-105"/><div className="absolute inset-0 bg-gradient-to-t from-[#263d2e]/80 via-[#263d2e]/5 to-transparent"/><div className="absolute bottom-4 right-4 text-[#fff9e9] md:bottom-5 md:right-5"><span className="mb-1 block text-xs text-[#e8ddb9]">{cat.count} منتج</span><h3 className="text-base font-semibold md:text-xl">{cat.name}</h3></div><ArrowUpLeft className="absolute left-4 top-4 text-white opacity-0 transition group-hover:opacity-100"/></Link>)}</div>}
+        </div>
       </section>
       <section className="page-wrap -mt-9 pb-16 md:-mt-14 md:pb-24">
         <div className="flex flex-col gap-4 rounded-[1.6rem] bg-[#D5DF79] p-6 md:flex-row md:items-center md:justify-between md:px-9 md:py-7">
@@ -202,8 +314,8 @@ function HomePage() {
       </div></section>
       {storefront?.featuredProducts?.length ? <section className="page-wrap py-16 md:py-20">
         <div className="relative grid overflow-hidden rounded-[2rem] bg-[#E68A6B] text-[#3b4738] md:grid-cols-[1fr_.8fr]">
-          <div className="relative z-10 flex flex-col items-start justify-center p-7 md:p-12"><p className="eyebrow mb-3">عروض غراس</p><h2 className="serif max-w-lg text-4xl leading-tight md:text-5xl">شيء جميل ينتظرك بسعر ألطف.</h2><p className="mt-4 max-w-md text-sm leading-7">اختيارات موسمية محدودة تساعدك على البدء بخطوة جديدة.</p><Link href="/shop" className="mt-7 rounded-full bg-[#314b39] px-6 py-3 text-sm text-[#F6F0DC] no-underline">تسوّق العروض</Link></div>
-          <Link href={`/product/${storefront.featuredProducts[0].id}`} className="relative min-h-[230px] overflow-hidden no-underline md:min-h-[360px]"><img src={storefront.featuredProducts[0].image} alt={storefront.featuredProducts[0].name} className="absolute inset-0 h-full w-full object-cover"/><div className="absolute inset-0 bg-gradient-to-l from-transparent to-[#E68A6B]/40"/><span className="absolute bottom-5 right-5 rounded-full bg-[#F6F0DC] px-4 py-2 text-xs text-[#314b39]">{storefront.featuredProducts[0].tag || 'اختيار الموسم'}</span></Link>
+          <div className="relative z-10 flex flex-col items-start justify-center p-7 md:p-12"><p className="eyebrow mb-3">عرض الطلب الأول</p><h2 className="serif max-w-lg text-4xl leading-tight md:text-5xl">استرداد نقدي 50% على طلبك الأول.</h2><p className="mt-4 max-w-md text-sm leading-7">ابدأ رحلتك الزراعية مع غراس واستفد من عرضنا الخاص لأول طلب.</p><Link href="/shop" className="mt-7 rounded-full bg-[#314b39] px-6 py-3 text-sm text-[#F6F0DC] no-underline">ابدأ طلبك الأول</Link></div>
+          <Link href={`/product/${storefront.featuredProducts[0].id}`} className="relative min-h-[230px] overflow-hidden no-underline md:min-h-[360px]"><img src={storefront.featuredProducts[0].image} alt={storefront.featuredProducts[0].name} className="absolute inset-0 h-full w-full object-cover"/><div className="absolute inset-0 bg-gradient-to-l from-transparent to-[#E68A6B]/40"/><span className={`absolute bottom-5 right-5 rounded-full px-4 py-2 text-xs ${isOffer(storefront.featuredProducts[0]) ? 'bg-[#E68A6B] text-[#1d3025]' : 'bg-[#F6F0DC] text-[#314b39]'}`}>{storefront.featuredProducts[0].tag || 'اختيار الموسم'}</span></Link>
         </div>
       </section> : null}
       <section className="page-wrap grid gap-8 py-20 md:grid-cols-[1fr_1.1fr] md:items-center md:py-28">
@@ -218,6 +330,7 @@ function HomePage() {
 }
 
 function ShopPage() {
+  const search = useSearch();
   const [queryText,setQueryText] = useState(()=>new URLSearchParams(window.location.search).get('q')||'');
   const [category,setCategory] = useState(()=>new URLSearchParams(window.location.search).get('category')||'');
   const [level,setLevel] = useState(()=>{
@@ -229,6 +342,14 @@ function ShopPage() {
   const [maxPrice,setMaxPrice] = useState('');
   const [sort,setSort] = useState('featured');
   const [mobileFilters,setMobileFilters] = useState(false);
+  useEffect(() => {
+    const searchParams = new URLSearchParams(search);
+    const levelValue = searchParams.get('level') || '';
+    const aliases: Record<string, string> = { 'مبتدئ': 'beginner', 'هاوٍ': 'hobbyist', 'محترف': 'professional' };
+    setQueryText(searchParams.get('q') || '');
+    setCategory(searchParams.get('category') || '');
+    setLevel(aliases[levelValue] || levelValue);
+  }, [search]);
   const params = useMemo<ListProductsParams>(()=>({ q:queryText||undefined, category:category||undefined, level:level||undefined, minPrice:minPrice?Number(minPrice):undefined, maxPrice:maxPrice?Number(maxPrice):undefined, sort:sort as ListProductsParams['sort'] }),[queryText,category,level,minPrice,maxPrice,sort]);
   const result = useListProducts(params,{query:{queryKey:getListProductsQueryKey(params)}});
   const storefront = useGetStorefront({query:{queryKey:getGetStorefrontQueryKey()}});
@@ -251,21 +372,21 @@ function ShopPage() {
 function ProductPage() {
   const { id = '' } = useParams<{id:string}>();
   const { data:product,isLoading,isError,refetch } = useGetProduct(id,{query:{queryKey:getGetProductQueryKey(id)}});
-  const { add, wish, toggleWish } = useShopState();
+  const { add, wish, toggleWish, setCartOpen } = useShopState();
   const [imageIndex,setImageIndex]=useState(0);
   if(isLoading) return <><Header/><main className="page-wrap grid gap-10 py-12 md:grid-cols-2"><div className="aspect-square animate-pulse rounded-[2rem] bg-[#e9e2d1]"/><div className="animate-pulse space-y-5"><div className="h-4 w-1/3 rounded bg-[#e9e2d1]"/><div className="h-10 w-3/4 rounded bg-[#e9e2d1]"/></div></main><Footer/></>;
   if(isError||!product) return <><Header/><main className="page-wrap py-20"><ErrorPanel retry={()=>refetch()}/></main><Footer/></>;
   const gallery=product.images?.length?product.images:[product.image];
   const levelName=({beginner:'مبتدئ',hobbyist:'هاوٍ',professional:'محترف'} as Record<string,string>)[product.level]||product.level;
   return <><Header/><main className="page-wrap py-8 md:py-14">
-    <div className="mb-8 flex items-center gap-2 text-xs text-[#777a64]"><Link href="/shop" className="text-[#777a64] no-underline">المتجر</Link><ChevronLeft size={14}/><span>{product.categoryName}</span></div>
+    <div className="mb-8 flex flex-wrap items-center gap-3"><Link href="/shop" className="inline-flex items-center gap-2 rounded-full border border-[#52765B]/25 bg-white px-4 py-2.5 text-sm text-[#52765B] no-underline transition-colors hover:bg-[#D5DF79]/45"><ArrowLeft size={16}/> العودة إلى المتجر</Link><span className="text-xs text-[#777a64]">{product.categoryName}</span></div>
     <div className="grid gap-9 md:grid-cols-[1.05fr_.95fr] md:gap-16">
       <div><div className="relative overflow-hidden rounded-[2rem] bg-[#e9e2d1]"><img src={gallery[imageIndex]} alt={product.name} className="aspect-square w-full object-cover"/>{gallery.length>1&&<div className="absolute bottom-4 left-4 flex gap-2"><button onClick={()=>setImageIndex(i=>(i-1+gallery.length)%gallery.length)} aria-label="الصورة السابقة" className="grid h-10 w-10 place-items-center rounded-full bg-[#F6F0DC]/90"><ChevronLeft size={19}/></button><button onClick={()=>setImageIndex(i=>(i+1)%gallery.length)} aria-label="الصورة التالية" className="grid h-10 w-10 place-items-center rounded-full bg-[#F6F0DC]/90"><ChevronRight size={19}/></button></div>}</div>{gallery.length>1&&<div className="mt-3 flex gap-3">{gallery.map((img,i)=><button key={img+i} onClick={()=>setImageIndex(i)} className={`h-16 w-16 overflow-hidden rounded-xl border-2 ${i===imageIndex?'border-[#52765B]':'border-transparent'}`}><img src={img} alt="" className="h-full w-full object-cover"/></button>)}</div>}</div>
       <div className="py-1 md:py-6"><p className="eyebrow text-[#E68A6B]">{product.categoryName}</p><h1 className="serif mt-3 text-4xl leading-tight text-[#314b39] md:text-5xl">{product.name}</h1><div className="mt-4 flex items-center gap-3 text-sm text-[#777a64]"><span className="h-1 w-1 rounded-full bg-[#E68A6B]"/><span>{levelName}</span></div>
         <div className="mt-7 flex items-center gap-3"><span className="text-2xl font-semibold text-[#52765B]">{money(product.price)}</span>{product.oldPrice&&<del className="text-sm text-[#9c9886]">{money(product.oldPrice)}</del>}</div>
         <p className="mt-6 border-y border-[#ded7c3] py-6 text-base leading-8 text-[#68705b]">{product.description}</p>
         <div className="mt-5 flex items-center gap-2 text-sm"><span className={`h-2 w-2 rounded-full ${product.stock>0?'bg-[#52765B]':'bg-[#E68A6B]'}`}/>{product.stock>0?`متوفر — ${product.stock} قطع`:'غير متوفر حالياً'}</div>
-        <div className="mt-7 flex gap-3"><button disabled={product.stock<=0} onClick={()=>add(product)} className="flex flex-1 items-center justify-center gap-3 rounded-full bg-[#52765B] px-6 py-4 text-sm font-semibold text-[#F6F0DC] disabled:opacity-50"><ShoppingBag size={18}/> أضف إلى السلة</button><button onClick={()=>toggleWish(product.id)} aria-label="أضف للمفضلة" className={`grid h-14 w-14 place-items-center rounded-full border border-[#d7d0bc] ${wish.includes(product.id)?'text-[#E68A6B]':'text-[#52765B]'}`}><Heart fill={wish.includes(product.id)?'currentColor':'none'}/></button></div>
+        <div className="mt-7 flex gap-3"><button disabled={product.stock<=0} onClick={()=>{add(product);setCartOpen(true);}} className="flex flex-1 items-center justify-center gap-3 rounded-full bg-[#52765B] px-6 py-4 text-sm font-semibold text-white transition-colors hover:bg-[#405e48] disabled:cursor-not-allowed disabled:bg-[#9aa69a]"><ShoppingBag size={18}/> {product.stock>0?'أضف للسلة':'نفد المخزون'}</button><button onClick={()=>toggleWish(product.id)} aria-label="أضف للمفضلة" className={`grid h-14 w-14 place-items-center rounded-full border border-[#d7d0bc] ${wish.includes(product.id)?'text-[#E68A6B]':'text-[#52765B]'}`}><Heart fill={wish.includes(product.id)?'currentColor':'none'}/></button></div>
         <div className="mt-6 grid grid-cols-2 gap-3 text-xs text-[#68705b]"><span className="flex items-center gap-2 rounded-xl bg-[#eee9d8] p-3"><Truck size={16}/> توصيل لجميع مناطق الكويت</span><span className="flex items-center gap-2 rounded-xl bg-[#eee9d8] p-3"><PackageCheck size={16}/> الدفع عند الاستلام</span></div>
         <div className="mt-9 rounded-2xl bg-[#e8ead2] p-5"><div className="flex items-center gap-2 font-semibold"><Sprout size={17}/> نصيحة غراس</div><p className="mt-2 text-sm leading-7 text-[#68705b]">ابدأ بخطوات صغيرة وراقب نباتك؛ ستخبرك أوراقه بما يحتاجه.</p></div>
       </div>
@@ -320,7 +441,7 @@ function GuideArticlePage() {
     return <><Header/><main className="page-wrap py-20 text-center"><h1 className="serif text-4xl text-[#314b39]">المقال غير موجود</h1><Link href="/#journal" className="mt-5 inline-flex rounded-full bg-[#52765B] px-6 py-3 text-sm text-white no-underline">العودة إلى دليل الزراعة</Link></main><Footer/></>;
   }
   return <><Header/><main className="page-wrap py-8 md:py-14">
-    <div className="mb-8 flex items-center gap-2 text-xs text-[#777a64]"><Link href="/#journal" className="text-[#777a64] no-underline">دليل الزراعة</Link><ChevronLeft size={14}/><span>{article.eyebrow}</span></div>
+    <div className="mb-8 flex flex-wrap items-center gap-3"><Link href="/#journal" className="inline-flex items-center gap-2 rounded-full border border-[#52765B]/25 bg-white px-4 py-2.5 text-sm text-[#52765B] no-underline transition-colors hover:bg-[#D5DF79]/45"><ArrowLeft size={16}/> العودة إلى دليل الزراعة</Link><span className="text-xs text-[#777a64]">{article.eyebrow}</span></div>
     <section className="grid gap-8 overflow-hidden rounded-[2rem] bg-[#f7f5ed] md:grid-cols-2 md:items-center">
       <div className="px-7 py-10 md:px-12"><p className="eyebrow mb-4 text-[#E68A6B]">{article.eyebrow}</p><h1 className="serif text-4xl leading-tight text-[#314b39] md:text-5xl">{article.title}</h1><p className="mt-5 max-w-lg text-base leading-8 text-[#68705b]">{article.intro}</p></div>
       <img src="/garden-hero.jpg" alt="نباتات خضراء في مساحة مضاءة" className="h-full min-h-[260px] w-full object-cover md:max-h-[430px]"/>
