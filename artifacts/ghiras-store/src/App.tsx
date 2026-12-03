@@ -274,19 +274,16 @@ function HomePage() {
   const essentialCategories = storefront?.categories.filter((category) => essentialCategoryIds.includes(category.id)) ?? [];
   return <><Header/>
     <main>
-      <section className="page-wrap relative mt-5 aspect-video overflow-hidden rounded-[2rem] bg-[#dfe3c8]">
-        <img src="/garden-hero.jpg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover"/>
-        <video autoPlay loop muted playsInline preload="metadata" poster="/garden-hero.jpg" aria-hidden="true" tabIndex={-1} className="absolute inset-0 h-full w-full object-cover object-[center_32%] motion-reduce:hidden">
-          <source src="/hero-planting.mp4" type="video/mp4"/>
-        </video>
+      <section className="page-wrap relative mt-5 overflow-hidden rounded-[2rem] bg-[#dfe3c8]">
+        <img src="/garden-hero.jpg" alt="حديقة منزلية مضاءة بالشمس" className="absolute inset-0 h-full w-full object-cover"/>
         <div className="absolute inset-0 bg-gradient-to-l from-[#f2eedf]/95 via-[#f2eedf]/75 to-transparent"/>
-        <div className="relative flex h-full items-center px-4 py-3 sm:px-7 sm:py-6 lg:px-16">
+        <div className="relative flex min-h-[490px] items-center px-7 py-14 md:min-h-[590px] md:px-16">
           <div className="max-w-[510px] fade-up">
-            <p className="eyebrow mb-2 text-[#E68A6B] sm:mb-4">من شرفة صغيرة تبدأ الحكاية</p>
-            <h1 className="serif text-[30px] font-medium leading-[1.15] text-[#314b39] sm:text-[46px] md:text-[54px] lg:text-[68px]">ازرع شيئاً<br/>يُشبهك.</h1>
-            <p className="mt-4 hidden max-w-md text-base leading-8 text-[#455849] md:block lg:text-lg">كل ما تحتاجه لتمنح نباتاتك بداية طيبة — من أول بذرة وحتى أول ثمرة.</p>
-            <div className="mt-3 flex flex-wrap gap-2 sm:mt-6 sm:gap-3"><Link href="/shop" className="flex items-center gap-2 rounded-full bg-[#52765B] px-5 py-2.5 text-xs text-[#F6F0DC] no-underline transition hover:bg-[#405e48] sm:gap-3 sm:px-7 sm:py-3.5 sm:text-sm">Shop now <ArrowLeft size={16}/></Link><a href="#categories" className="hidden rounded-full border border-[#52765B]/40 px-7 py-3.5 text-sm text-[#405e48] no-underline sm:inline-flex">اكتشف الأقسام</a></div>
-            <div className="mt-8 hidden items-center gap-4 text-xs text-[#5e6d58] lg:flex"><span className="flex items-center gap-1.5"><Truck size={16}/> توصيل داخل الكويت</span><i className="h-1 w-1 rounded-full bg-[#E68A6B]"/><span>اختيارات تنمو معك</span></div>
+            <p className="eyebrow mb-5 text-[#E68A6B]">من شرفة صغيرة تبدأ الحكاية</p>
+            <h1 className="serif text-[46px] font-medium leading-[1.2] text-[#314b39] md:text-[68px]">ازرع شيئاً<br/>يُشبهك.</h1>
+            <p className="mt-5 max-w-md text-base leading-8 text-[#455849] md:text-lg">كل ما تحتاجه لتمنح نباتاتك بداية طيبة — من أول بذرة وحتى أول ثمرة.</p>
+            <div className="mt-8 flex flex-wrap gap-3"><Link href="/shop" className="flex items-center gap-3 rounded-full bg-[#52765B] px-7 py-3.5 text-sm text-[#F6F0DC] no-underline transition hover:bg-[#405e48]">ابدأ جولتك <ArrowLeft size={16}/></Link><a href="#categories" className="rounded-full border border-[#52765B]/40 px-7 py-3.5 text-sm text-[#405e48] no-underline">اكتشف الأقسام</a></div>
+            <div className="mt-10 flex items-center gap-4 text-xs text-[#5e6d58]"><span className="flex items-center gap-1.5"><Truck size={16}/> توصيل داخل الكويت</span><i className="h-1 w-1 rounded-full bg-[#E68A6B]"/><span>اختيارات تنمو معك</span></div>
           </div>
           <div className="absolute bottom-7 left-8 hidden text-left text-xs leading-6 text-[#415545] md:block"><span className="serif block text-2xl">01 / 04</span>لحظة هدوء<br/>في حديقتك</div>
         </div>
