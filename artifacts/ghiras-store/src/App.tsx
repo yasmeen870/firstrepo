@@ -1,62 +1,410 @@
-import { type ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from '@clerk/react';
+import { publishableKeyFromHost } from '@clerk/react/internal';
+import { arSA } from '@clerk/localizations';
+import {
+  getGetOrderQueryKey, getGetProductQueryKey, getGetStorefrontQueryKey, getListOrdersQueryKey, getListProductsQueryKey,
+  useCreateOrder, useGetOrder, useGetProduct, useGetStorefront, useListOrders, useListProducts,
+  type ListProductsParams, type Order, type Product,
+} from '@workspace/api-client-react';
+import { Link, Route, Router as WouterRouter, Switch, useLocation, useParams } from 'wouter';
+import {
+  ArrowLeft, ArrowUpLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Heart, Leaf, Menu, Minus,
+  PackageCheck, Plus, Search, ShoppingBag, SlidersHorizontal, Sprout, UserRound, X, Truck,
+  Mail, MapPin, LogOut, CircleUserRound,
+} from 'lucide-react';
+import NotFound from '@/pages/not-found';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import NotFound from '@/pages/not-found';
-import {
-  Route,
-  Switch,
-  useLocation,
-  Router as WouterRouter,
-} from 'wouter';
 
+type CartLine = { product: Product; quantity: number };
 const queryClient = new QueryClient();
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
+const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
+const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
+const ghirasClerkLocalization = {
+  ...arSA,
+  formFieldInputPlaceholder__emailAddress: 'أدخل بريدك الإلكتروني',
+  formFieldInputPlaceholder__emailAddress_username: 'أدخل بريدك الإلكتروني',
+  formFieldInputPlaceholder__password: 'أدخل كلمة المرور',
+  formFieldInputPlaceholder__signUpPassword: 'أنشئ كلمة مرور',
+};
+function stripBase(path: string) { return basePath && path.startsWith(basePath) ? path.slice(basePath.length) || '/' : path; }
+const money = (value: number) => `${Number(value || 0).toFixed(3)} د.ك`;
+const orderStatusLabel = (status: string) => ({
+  received: 'تم استلام الطلب',
+  confirmed: 'تم تأكيد الطلب',
+  preparing: 'قيد التجهيز',
+  shipped: 'تم شحن الطلب',
+  delivered: 'تم التوصيل',
+  cancelled: 'ملغي',
+}[status] || status);
+const cartKey = 'ghiras-cart-v1';
+const wishKey = 'ghiras-wishlist-v1';
+function readStorage<T>(key: string, fallback: T): T {
+  try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) as T : fallback; } catch { return fallback; }
+}
 
-function Home() {
-  return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-gray-50">
-      <div className="text-center">
-        <h1 className="text-2xl font-bold text-gray-900">
-          Replit Agent is building...
-        </h1>
-        <p className="mt-2 text-sm text-gray-600">
-          Your app will appear here once it's ready.
-        </p>
+function useStore() {
+  const [cart, setCart] = useState<CartLine[]>(() => readStorage<CartLine[]>(cartKey, []));
+  const [wish, setWish] = useState<string[]>(() => readStorage<string[]>(wishKey, []));
+  const [cartOpen, setCartOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  useEffect(() => { localStorage.setItem(cartKey, JSON.stringify(cart)); }, [cart]);
+  useEffect(() => { localStorage.setItem(wishKey, JSON.stringify(wish)); }, [wish]);
+  const add = (product: Product) => setCart(old => {
+    const found = old.find(line => line.product.id === product.id);
+    return found ? old.map(line => line.product.id === product.id ? { ...line, quantity: Math.min(99, line.quantity + 1) } : line) : [...old, { product, quantity: 1 }];
+  });
+  const quantity = (id: string, amount: number) => setCart(old => old.map(line => line.product.id === id ? { ...line, quantity: Math.min(99, line.quantity + amount) } : line).filter(line => line.quantity > 0));
+  const toggleWish = (id: string) => setWish(old => old.includes(id) ? old.filter(value => value !== id) : [...old, id]);
+  return { cart, wish, cartOpen, setCartOpen, checkoutOpen, setCheckoutOpen, add, quantity, toggleWish, setCart };
+}
+
+const StoreContext = createContext<ReturnType<typeof useStore> | null>(null);
+const StoreProvider = ({ children }: { children: ReactNode }) => {
+  const store = useStore();
+  return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
+};
+function useShopState() {
+  const store = useContext(StoreContext);
+  if (!store) throw new Error('Shop state is unavailable');
+  return store;
+}
+
+function Header() {
+  const [mobileNav, setMobileNav] = useState(false);
+  const { cart, wish, setCartOpen } = useShopState();
+  const { isSignedIn } = useUser();
+  const links = [['الرئيسية', '/'], ['المتجر', '/shop'], ['دليل الزراعة', '/#journal'], ['عن غراس', '/#about']];
+  return <>
+    <div className="bg-[#52765B] px-4 py-2 text-center text-xs text-[#F6F0DC]">توصيل داخل الكويت <span className="mx-2 text-[#F2B84B]">·</span> الدفع عند الاستلام</div>
+    <header className="sticky top-0 z-40 border-b border-[#ded7c3] bg-[#FCFBF7]/95 backdrop-blur-md">
+      <div className="page-wrap flex h-[78px] items-center justify-between gap-5">
+        <button className="md:hidden rounded-full p-2" aria-label="فتح القائمة" onClick={() => setMobileNav(!mobileNav)}><Menu size={22}/></button>
+        <Link href="/" className="flex items-center gap-2 text-[#52765B] no-underline">
+          <span className="serif text-[34px] font-semibold leading-none">غراس</span>
+          <span className="hidden border-r border-[#cfc7b1] pr-2 text-[10px] leading-4 text-[#777a64] sm:block">مساحة تنمو<br/>معك</span>
+        </Link>
+        <nav className="hidden items-center gap-8 md:flex">
+          {links.map(([label, href]) => <Link key={href} href={href} className="text-sm text-[#455849] no-underline transition-colors hover:text-[#E68A6B]">{label}</Link>)}
+        </nav>
+        <div className="flex items-center gap-1.5">
+          <Link href="/shop" aria-label="بحث في المتجر" className="rounded-full p-2.5 text-[#415545] hover:bg-[#ece6d4]"><Search size={19}/></Link>
+          <Link href="/wishlist" aria-label="المفضلة" className="relative rounded-full p-2.5 text-[#415545] hover:bg-[#ece6d4]"><Heart size={19}/>{wish.length > 0 && <b className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[#E68A6B] px-1 text-[9px] text-white">{wish.length}</b>}</Link>
+          <Link href={isSignedIn ? '/account' : '/sign-in'} aria-label="حسابي" className="hidden rounded-full p-2.5 text-[#415545] hover:bg-[#ece6d4] sm:block"><UserRound size={19}/></Link>
+          <button onClick={() => setCartOpen(true)} aria-label="فتح السلة" className="relative rounded-full bg-[#52765B] p-3 text-[#F6F0DC] transition hover:bg-[#405e48]"><ShoppingBag size={18}/>{cart.length > 0 && <b className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#E68A6B] px-1 text-[9px] text-white">{cart.reduce((n,l)=>n+l.quantity,0)}</b>}</button>
+        </div>
+      </div>
+      {mobileNav && <nav className="border-t border-[#ded7c3] bg-[#F6F0DC] px-5 py-4 md:hidden">{links.map(([label,href])=><Link onClick={()=>setMobileNav(false)} key={href} href={href} className="block border-b border-[#e7e0ce] py-3 text-sm text-[#455849] no-underline">{label}</Link>)}<Link href={isSignedIn?'/account':'/sign-in'} className="block py-3 text-sm text-[#455849] no-underline">حسابي</Link></nav>}
+    </header>
+  </>;
+}
+
+function Footer() {
+  return <footer className="mt-20 bg-[#314b39] text-[#F6F0DC]">
+    <div className="page-wrap grid gap-10 py-14 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
+      <div><div className="serif mb-3 text-4xl">غراس</div><p className="max-w-xs text-sm leading-7 text-[#d8ddc6]">نؤمن أن لكل بيت مساحة صغيرة يمكن أن تنمو. نختار لك أدوات تجعل البداية أجمل.</p><div className="mt-5 flex gap-3"><a href="mailto:hello@ghiras.store" aria-label="البريد الإلكتروني" className="rounded-full border border-white/20 p-2"><Mail size={17}/></a></div></div>
+      <div><h3 className="mb-4 text-sm font-semibold">تسوق</h3><Link href="/shop" className="mb-3 block text-sm text-[#d8ddc6] no-underline">كل المنتجات</Link><Link href="/shop?level=beginner" className="mb-3 block text-sm text-[#d8ddc6] no-underline">للمبتدئين</Link><Link href="/wishlist" className="block text-sm text-[#d8ddc6] no-underline">قائمة الأمنيات</Link></div>
+      <div><h3 className="mb-4 text-sm font-semibold">معلومات</h3><a href="/#about" className="mb-3 block text-sm text-[#d8ddc6] no-underline">قصتنا</a><a href="/#journal" className="mb-3 block text-sm text-[#d8ddc6] no-underline">دليل الزراعة</a><p className="text-sm text-[#d8ddc6]">الشحن والاستبدال</p></div>
+      <div><h3 className="mb-4 text-sm font-semibold">تواصل معنا</h3><a href="mailto:hello@ghiras.store" className="mb-3 flex items-center gap-2 text-sm text-[#d8ddc6] no-underline"><Mail size={15}/> hello@ghiras.store</a><p className="flex items-center gap-2 text-sm text-[#d8ddc6]"><MapPin size={15}/> التوصيل داخل الكويت</p></div>
+    </div>
+      <div className="border-t border-white/15 py-4 text-center text-xs text-[#d8ddc6]">© غراس ٢٠٢٦ · مساحة تنمو معك</div>
+  </footer>;
+}
+
+function ProductCard({ product }: { product: Product }) {
+  const { add, wish, toggleWish } = useShopState();
+  const saved = wish.includes(product.id);
+  return <article className="product-card group min-w-0">
+    <div className="relative overflow-hidden rounded-[1.35rem] bg-[#ebe4d0]">
+      <Link href={`/product/${product.id}`} className="block aspect-[4/4.5] overflow-hidden">
+        <img src={product.image} alt={product.name} loading="lazy" className="product-image h-full w-full object-cover"/>
+      </Link>
+      {product.tag && <span className="absolute right-3 top-3 rounded-full bg-[#F2B84B] px-3 py-1 text-[10px] font-semibold text-[#3e4c36]">{product.tag}</span>}
+      <button onClick={()=>toggleWish(product.id)} aria-label={saved?'إزالة من المفضلة':'أضف للمفضلة'} className={`absolute left-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#F6F0DC]/90 transition ${saved?'text-[#E68A6B]':'text-[#52765B]'}`}><Heart size={17} fill={saved?'currentColor':'none'}/></button>
+      <button onClick={()=>add(product)} className="absolute bottom-3 left-3 right-3 translate-y-2 rounded-full bg-[#52765B] py-2.5 text-sm font-medium text-[#F6F0DC] opacity-0 transition duration-300 hover:bg-[#405e48] group-hover:translate-y-0 group-hover:opacity-100 max-sm:translate-y-0 max-sm:opacity-100">أضف إلى السلة</button>
+    </div>
+    <Link href={`/product/${product.id}`} className="mt-3 block text-[11px] text-[#777a64] no-underline">{product.categoryName}</Link>
+    <Link href={`/product/${product.id}`} className="mt-1 block text-base font-semibold text-[#344a39] no-underline">{product.name}</Link>
+    <div className="mt-2 flex items-center justify-between"><span className="font-semibold text-[#52765B]">{money(product.price)}</span><span className="text-xs text-[#99927c]">{product.stock > 0 ? 'متوفر' : 'غير متوفر'}</span></div>
+  </article>;
+}
+
+function SectionTitle({ eyebrow, title, link }: { eyebrow: string; title: string; link?: string }) {
+  return <div className="mb-8 flex items-end justify-between"><div><p className="eyebrow mb-2 text-[#E68A6B]">{eyebrow}</p><h2 className="serif text-3xl font-medium text-[#314b39] md:text-[40px]">{title}</h2></div>{link && <Link href={link} className="hidden items-center gap-2 text-sm text-[#52765B] no-underline sm:flex">اكتشف الكل <ArrowLeft size={16}/></Link>}</div>;
+}
+
+function LoadingProducts() { return <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-4">{[1,2,3,4].map(i=><div key={i} className="animate-pulse"><div className="aspect-[4/4.5] rounded-3xl bg-[#e9e2d1]"/><div className="mt-4 h-3 w-1/3 rounded bg-[#e9e2d1]"/><div className="mt-3 h-5 w-2/3 rounded bg-[#e9e2d1]"/></div>)}</div>; }
+function ErrorPanel({ retry }: { retry: () => void }) { return <div className="rounded-3xl border border-[#e2d9c4] bg-[#f9f5e9] px-6 py-12 text-center"><Sprout className="mx-auto mb-3 text-[#52765B]"/><h3 className="font-semibold">لم نتمكن من تحميل المنتجات</h3><p className="mt-2 text-sm text-[#777a64]">تحقق من اتصالك وحاول مرة أخرى.</p><button onClick={retry} className="mt-5 rounded-full bg-[#52765B] px-5 py-2 text-sm text-white">إعادة المحاولة</button></div>; }
+
+function HomePage() {
+  const query = useGetStorefront({ query: { queryKey: getGetStorefrontQueryKey() } });
+  const storefront = query.data;
+  return <><Header/>
+    <main>
+      <section className="page-wrap relative mt-5 overflow-hidden rounded-[2rem] bg-[#dfe3c8]">
+        <img src="/garden-hero.jpg" alt="حديقة منزلية مضاءة بالشمس" className="absolute inset-0 h-full w-full object-cover"/>
+        <div className="absolute inset-0 bg-gradient-to-l from-[#f2eedf]/95 via-[#f2eedf]/75 to-transparent"/>
+        <div className="relative flex min-h-[490px] items-center px-7 py-14 md:min-h-[590px] md:px-16">
+          <div className="max-w-[510px] fade-up">
+            <p className="eyebrow mb-5 text-[#E68A6B]">من شرفة صغيرة تبدأ الحكاية</p>
+            <h1 className="serif text-[46px] font-medium leading-[1.2] text-[#314b39] md:text-[68px]">ازرع شيئاً<br/>يُشبهك.</h1>
+            <p className="mt-5 max-w-md text-base leading-8 text-[#455849] md:text-lg">كل ما تحتاجه لتمنح نباتاتك بداية طيبة — من أول بذرة وحتى أول ثمرة.</p>
+            <div className="mt-8 flex flex-wrap gap-3"><Link href="/shop" className="flex items-center gap-3 rounded-full bg-[#52765B] px-7 py-3.5 text-sm text-[#F6F0DC] no-underline transition hover:bg-[#405e48]">ابدأ جولتك <ArrowLeft size={16}/></Link><a href="#categories" className="rounded-full border border-[#52765B]/40 px-7 py-3.5 text-sm text-[#405e48] no-underline">اكتشف الأقسام</a></div>
+            <div className="mt-10 flex items-center gap-4 text-xs text-[#5e6d58]"><span className="flex items-center gap-1.5"><Truck size={16}/> توصيل داخل الكويت</span><i className="h-1 w-1 rounded-full bg-[#E68A6B]"/><span>اختيارات تنمو معك</span></div>
+          </div>
+          <div className="absolute bottom-7 left-8 hidden text-left text-xs leading-6 text-[#415545] md:block"><span className="serif block text-2xl">01 / 04</span>لحظة هدوء<br/>في حديقتك</div>
+        </div>
+      </section>
+      <section id="categories" className="page-wrap py-20 md:py-28">
+        <SectionTitle eyebrow="مساحة لكل شغف" title="تسوّق حسب احتياجك" link="/shop"/>
+        {query.isLoading ? <div className="grid grid-cols-2 gap-4 md:grid-cols-4">{[1,2,3,4].map(n=><div key={n} className="aspect-[.9] animate-pulse rounded-[1.5rem] bg-[#e9e2d1]"/>)}</div> :
+          query.isError ? <ErrorPanel retry={()=>query.refetch()}/> :
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">{(storefront?.categories || []).map((cat,i)=><Link key={cat.id} href={`/shop?category=${encodeURIComponent(cat.id)}`} className={`group relative aspect-[.9] overflow-hidden rounded-[1.5rem] bg-[#e4e3c9] no-underline ${i===1?'md:mt-10':''}`}><img src={cat.image} alt={cat.name} className="h-full w-full object-cover transition duration-700 group-hover:scale-105"/><div className="absolute inset-0 bg-gradient-to-t from-[#263d2e]/75 via-transparent to-transparent"/><div className="absolute bottom-4 right-4 text-[#fff9e9] md:bottom-6 md:right-6"><span className="mb-1 block text-xs text-[#e8ddb9]">{cat.count} منتج</span><h3 className="text-lg font-semibold md:text-2xl">{cat.name}</h3></div><ArrowUpLeft className="absolute left-4 top-4 text-white opacity-0 transition group-hover:opacity-100"/></Link>)}</div>}
+      </section>
+      <section className="page-wrap -mt-9 pb-16 md:-mt-14 md:pb-24">
+        <div className="flex flex-col gap-4 rounded-[1.6rem] bg-[#D5DF79] p-6 md:flex-row md:items-center md:justify-between md:px-9 md:py-7">
+          <div><p className="eyebrow mb-2 text-[#52765B]">اختر طريقك</p><h2 className="serif text-2xl text-[#314b39]">لكل مستوى، غراس يعرفك.</h2></div>
+          <div className="flex flex-wrap gap-2">{[['بدايتي الأولى','beginner'],['أزرع كهواية','hobbyist'],['أعرف دربي','professional']].map(([label,level])=><Link key={level} href={`/shop?level=${level}`} className="rounded-full border border-[#52765B]/40 bg-[#FCFBF7]/75 px-5 py-2.5 text-sm text-[#405e48] no-underline transition hover:bg-[#FCFBF7]">{label}</Link>)}</div>
+        </div>
+      </section>
+      <section className="bg-[#f7f5ed] py-16 md:py-20"><div className="page-wrap">
+        <SectionTitle eyebrow="اختيارات غراس" title="الأكثر طلباً" link="/shop"/>
+        {query.isLoading ? <LoadingProducts/> : query.isError ? <ErrorPanel retry={()=>query.refetch()}/> : <div className="grid grid-cols-2 gap-x-4 gap-y-9 md:grid-cols-4">{(storefront?.bestSellers || []).slice(0,4).map(p=><ProductCard key={p.id} product={p}/>)}</div>}
+      </div></section>
+      {storefront?.featuredProducts?.length ? <section className="page-wrap py-16 md:py-20">
+        <div className="relative grid overflow-hidden rounded-[2rem] bg-[#E68A6B] text-[#3b4738] md:grid-cols-[1fr_.8fr]">
+          <div className="relative z-10 flex flex-col items-start justify-center p-7 md:p-12"><p className="eyebrow mb-3">عروض غراس</p><h2 className="serif max-w-lg text-4xl leading-tight md:text-5xl">شيء جميل ينتظرك بسعر ألطف.</h2><p className="mt-4 max-w-md text-sm leading-7">اختيارات موسمية محدودة تساعدك على البدء بخطوة جديدة.</p><Link href="/shop" className="mt-7 rounded-full bg-[#314b39] px-6 py-3 text-sm text-[#F6F0DC] no-underline">تسوّق العروض</Link></div>
+          <Link href={`/product/${storefront.featuredProducts[0].id}`} className="relative min-h-[230px] overflow-hidden no-underline md:min-h-[360px]"><img src={storefront.featuredProducts[0].image} alt={storefront.featuredProducts[0].name} className="absolute inset-0 h-full w-full object-cover"/><div className="absolute inset-0 bg-gradient-to-l from-transparent to-[#E68A6B]/40"/><span className="absolute bottom-5 right-5 rounded-full bg-[#F6F0DC] px-4 py-2 text-xs text-[#314b39]">{storefront.featuredProducts[0].tag || 'اختيار الموسم'}</span></Link>
+        </div>
+      </section> : null}
+      <section className="page-wrap grid gap-8 py-20 md:grid-cols-[1fr_1.1fr] md:items-center md:py-28">
+        <div className="relative min-h-[350px] overflow-hidden rounded-[2rem] bg-[#D5DF79] md:min-h-[490px]"><img src={storefront?.featuredProducts?.[0]?.image || '/garden-hero.jpg'} alt="نباتات وأدوات زراعة" className="absolute inset-0 h-full w-full object-cover"/><div className="absolute inset-0 bg-[#314b39]/10"/><span className="absolute bottom-5 right-5 rounded-full bg-[#F6F0DC]/90 px-4 py-2 text-xs text-[#314b39]">نختارها بعناية، لتنمو بثقة</span></div>
+        <div className="py-4 md:pr-10"><p className="eyebrow mb-4 text-[#E68A6B]">كل بداية تستحق عناية</p><h2 className="serif max-w-lg text-4xl leading-tight text-[#314b39] md:text-6xl">المساحة ليست عائقاً، بل فرصة.</h2><p className="mt-6 max-w-lg text-base leading-8 text-[#68705b]">سواء كانت لديك نافذة واحدة أو حديقة كاملة، نساعدك على اختيار ما يناسب ضوء مساحتك ووقتك وخبرتك.</p><Link href="/shop" className="mt-8 inline-flex items-center gap-3 border-b border-[#52765B] pb-2 text-sm text-[#52765B] no-underline">اكتشف اختيارات المبتدئين <ArrowLeft size={16}/></Link></div>
+      </section>
+      <section className="bg-[#52765B] py-16 text-[#F6F0DC] md:py-20"><div className="page-wrap grid gap-10 md:grid-cols-[.8fr_1.2fr] md:items-center"><div><p className="eyebrow mb-4 text-[#F2B84B]">تعلم، جرّب، انمُ</p><h2 className="serif text-4xl leading-tight md:text-5xl">بدايتك لا تحتاج<br/>إلى خبرة.</h2><p className="mt-5 max-w-sm text-sm leading-7 text-[#e0e6d1]">أدلة بسيطة من خبراء الزراعة لتتعرف على الضوء والري واختيار نباتك الأول.</p><a href="#journal" className="mt-6 inline-flex items-center gap-2 border-b border-[#F2B84B] pb-2 text-sm text-[#F2B84B] no-underline">اقرأ الدليل <ArrowLeft size={15}/></a></div>
+        <div id="journal" className="grid gap-3 sm:grid-cols-3">{[['النبتة الأولى','كيف تختار نباتاً يناسب مساحتك؟','01','first-plant'],['ضوء شرفتك','افهم الضوء قبل أن تزرع','02','balcony-light'],['ريّ بلا قلق','متى تحتاج نباتاتك للماء؟','03','watering-basics']].map(([cat,title,num,slug])=><Link href={`/guide/${slug}`} key={num} className="group rounded-2xl border border-white/20 p-5 text-[#F6F0DC] no-underline transition hover:bg-white/10"><span className="serif text-4xl text-[#D5DF79]">{num}</span><p className="mt-8 text-xs text-[#D5DF79]">{cat}</p><h3 className="mt-2 text-base leading-7">{title}</h3><span className="mt-5 flex items-center gap-2 text-xs text-[#e0e6d1]">اقرأ المقال <ArrowLeft size={13}/></span></Link>)}</div></div></section>
+      <section id="about" className="page-wrap py-20 text-center md:py-28"><Leaf className="mx-auto mb-5 text-[#E68A6B]" size={27}/><p className="eyebrow mb-4 text-[#E68A6B]">عن غراس</p><h2 className="serif mx-auto max-w-3xl text-4xl leading-tight text-[#314b39] md:text-6xl">نؤمن أن العناية بالأرض تبدأ من البيت.</h2><p className="mx-auto mt-6 max-w-2xl text-base leading-8 text-[#68705b]">غراس متجر كويتي يجمع مستلزمات زراعة مختارة بعناية، ليكون لكل هاوٍ ومبتدئ ومحترف مكان يبدأ منه وينمو معه.</p><a href="mailto:hello@ghiras.store" className="mt-7 inline-flex items-center gap-2 text-sm text-[#52765B] no-underline">تواصل معنا <ArrowLeft size={15}/></a></section>
+    </main><Footer/>
+  </>;
+}
+
+function ShopPage() {
+  const [queryText,setQueryText] = useState(()=>new URLSearchParams(window.location.search).get('q')||'');
+  const [category,setCategory] = useState(()=>new URLSearchParams(window.location.search).get('category')||'');
+  const [level,setLevel] = useState(()=>{
+    const value=new URLSearchParams(window.location.search).get('level')||'';
+    const aliases:Record<string,string>={'مبتدئ':'beginner','هاوٍ':'hobbyist','محترف':'professional'};
+    return aliases[value]||value;
+  });
+  const [minPrice,setMinPrice] = useState('');
+  const [maxPrice,setMaxPrice] = useState('');
+  const [sort,setSort] = useState('featured');
+  const [mobileFilters,setMobileFilters] = useState(false);
+  const params = useMemo<ListProductsParams>(()=>({ q:queryText||undefined, category:category||undefined, level:level||undefined, minPrice:minPrice?Number(minPrice):undefined, maxPrice:maxPrice?Number(maxPrice):undefined, sort:sort as ListProductsParams['sort'] }),[queryText,category,level,minPrice,maxPrice,sort]);
+  const result = useListProducts(params,{query:{queryKey:getListProductsQueryKey(params)}});
+  const storefront = useGetStorefront({query:{queryKey:getGetStorefrontQueryKey()}});
+  const clear = () => {setQueryText('');setCategory('');setLevel('');setMinPrice('');setMaxPrice('');setSort('featured');};
+  const filters = <div className="space-y-6">
+    <div><label className="mb-2 block text-sm font-semibold">ابحث عن منتج</label><div className="flex items-center gap-2 rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-3"><Search size={17} className="text-[#77816a]"/><input value={queryText} onChange={e=>setQueryText(e.target.value)} placeholder="اسم المنتج..." className="w-full bg-transparent py-3 text-sm outline-none" data-testid="input-product-search"/></div></div>
+    <div><label className="mb-2 block text-sm font-semibold">التصنيف</label><select value={category} onChange={e=>setCategory(e.target.value)} className="w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-3 py-3 text-sm outline-none"><option value="">كل التصنيفات</option>{(storefront.data?.categories||[]).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+     <div><label className="mb-2 block text-sm font-semibold">مستوى الخبرة</label><select value={level} onChange={e=>setLevel(e.target.value)} className="w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-3 py-3 text-sm outline-none"><option value="">كل المستويات</option>{[['beginner','مبتدئ'],['hobbyist','هاوٍ'],['professional','محترف']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></div>
+    <div><label className="mb-2 block text-sm font-semibold">السعر (د.ك)</label><div className="grid grid-cols-2 gap-2"><input type="number" min="0" value={minPrice} onChange={e=>setMinPrice(e.target.value)} placeholder="من" className="min-w-0 rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-3 py-3 text-sm"/><input type="number" min="0" value={maxPrice} onChange={e=>setMaxPrice(e.target.value)} placeholder="إلى" className="min-w-0 rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-3 py-3 text-sm"/></div></div>
+    <button onClick={clear} className="w-full rounded-full border border-[#52765B] py-2.5 text-sm text-[#52765B]">مسح التصفية</button>
+  </div>;
+  return <><Header/><main className="page-wrap min-h-[60vh] py-10 md:py-16">
+    <div className="mb-10 border-b border-[#ded7c3] pb-8"><p className="eyebrow mb-3 text-[#E68A6B]">كل ما تحتاجه لتنمو</p><h1 className="serif text-4xl text-[#314b39] md:text-6xl">متجر غراس</h1><p className="mt-3 text-sm text-[#777a64]">اختيارات مدروسة لكل حديقة، مهما كان حجمها.</p></div>
+    <div className="flex items-center justify-between gap-3 border-b border-[#ded7c3] pb-5"><span className="text-sm text-[#777a64]">{result.data?.length ?? '—'} منتج</span><div className="flex items-center gap-2"><button onClick={()=>setMobileFilters(!mobileFilters)} className="flex items-center gap-2 rounded-full border border-[#dcd5c3] px-4 py-2 text-sm lg:hidden"><SlidersHorizontal size={15}/> تصفية</button><label className="flex items-center gap-2 text-xs text-[#777a64]">ترتيب<select value={sort} onChange={e=>setSort(e.target.value)} className="rounded-full border border-[#dcd5c3] bg-transparent px-3 py-2 text-sm text-[#344a39]"><option value="featured">مميز</option><option value="price-asc">السعر: الأقل</option><option value="price-desc">السعر: الأعلى</option><option value="rating">الأعلى تقييماً</option></select></label></div></div>
+    {mobileFilters&&<div className="my-5 rounded-2xl border border-[#ded7c3] p-5 lg:hidden">{filters}</div>}
+    <div className="grid gap-9 pt-7 lg:grid-cols-[220px_1fr]"><aside className="hidden lg:block">{filters}</aside><div>{result.isLoading?<LoadingProducts/>:result.isError?<ErrorPanel retry={()=>result.refetch()}/>:result.data?.length?<div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3">{result.data.map(p=><ProductCard key={p.id} product={p}/>)}</div>:<div className="rounded-3xl bg-[#eee8d7] px-6 py-16 text-center"><Sprout className="mx-auto mb-3 text-[#52765B]"/><h3 className="text-lg font-semibold">لم نجد ما تبحث عنه</h3><p className="mt-2 text-sm text-[#777a64]">جرّب تغيير كلمات البحث أو مسح خيارات التصفية.</p><button onClick={clear} className="mt-5 rounded-full bg-[#52765B] px-5 py-2.5 text-sm text-white">مسح التصفية</button></div>}</div></div>
+  </main><Footer/></>;
+}
+
+function ProductPage() {
+  const { id = '' } = useParams<{id:string}>();
+  const { data:product,isLoading,isError,refetch } = useGetProduct(id,{query:{queryKey:getGetProductQueryKey(id)}});
+  const { add, wish, toggleWish } = useShopState();
+  const [imageIndex,setImageIndex]=useState(0);
+  if(isLoading) return <><Header/><main className="page-wrap grid gap-10 py-12 md:grid-cols-2"><div className="aspect-square animate-pulse rounded-[2rem] bg-[#e9e2d1]"/><div className="animate-pulse space-y-5"><div className="h-4 w-1/3 rounded bg-[#e9e2d1]"/><div className="h-10 w-3/4 rounded bg-[#e9e2d1]"/></div></main><Footer/></>;
+  if(isError||!product) return <><Header/><main className="page-wrap py-20"><ErrorPanel retry={()=>refetch()}/></main><Footer/></>;
+  const gallery=product.images?.length?product.images:[product.image];
+  const levelName=({beginner:'مبتدئ',hobbyist:'هاوٍ',professional:'محترف'} as Record<string,string>)[product.level]||product.level;
+  return <><Header/><main className="page-wrap py-8 md:py-14">
+    <div className="mb-8 flex items-center gap-2 text-xs text-[#777a64]"><Link href="/shop" className="text-[#777a64] no-underline">المتجر</Link><ChevronLeft size={14}/><span>{product.categoryName}</span></div>
+    <div className="grid gap-9 md:grid-cols-[1.05fr_.95fr] md:gap-16">
+      <div><div className="relative overflow-hidden rounded-[2rem] bg-[#e9e2d1]"><img src={gallery[imageIndex]} alt={product.name} className="aspect-square w-full object-cover"/>{gallery.length>1&&<div className="absolute bottom-4 left-4 flex gap-2"><button onClick={()=>setImageIndex(i=>(i-1+gallery.length)%gallery.length)} aria-label="الصورة السابقة" className="grid h-10 w-10 place-items-center rounded-full bg-[#F6F0DC]/90"><ChevronLeft size={19}/></button><button onClick={()=>setImageIndex(i=>(i+1)%gallery.length)} aria-label="الصورة التالية" className="grid h-10 w-10 place-items-center rounded-full bg-[#F6F0DC]/90"><ChevronRight size={19}/></button></div>}</div>{gallery.length>1&&<div className="mt-3 flex gap-3">{gallery.map((img,i)=><button key={img+i} onClick={()=>setImageIndex(i)} className={`h-16 w-16 overflow-hidden rounded-xl border-2 ${i===imageIndex?'border-[#52765B]':'border-transparent'}`}><img src={img} alt="" className="h-full w-full object-cover"/></button>)}</div>}</div>
+      <div className="py-1 md:py-6"><p className="eyebrow text-[#E68A6B]">{product.categoryName}</p><h1 className="serif mt-3 text-4xl leading-tight text-[#314b39] md:text-5xl">{product.name}</h1><div className="mt-4 flex items-center gap-3 text-sm text-[#777a64]"><span className="h-1 w-1 rounded-full bg-[#E68A6B]"/><span>{levelName}</span></div>
+        <div className="mt-7 flex items-center gap-3"><span className="text-2xl font-semibold text-[#52765B]">{money(product.price)}</span>{product.oldPrice&&<del className="text-sm text-[#9c9886]">{money(product.oldPrice)}</del>}</div>
+        <p className="mt-6 border-y border-[#ded7c3] py-6 text-base leading-8 text-[#68705b]">{product.description}</p>
+        <div className="mt-5 flex items-center gap-2 text-sm"><span className={`h-2 w-2 rounded-full ${product.stock>0?'bg-[#52765B]':'bg-[#E68A6B]'}`}/>{product.stock>0?`متوفر — ${product.stock} قطع`:'غير متوفر حالياً'}</div>
+        <div className="mt-7 flex gap-3"><button disabled={product.stock<=0} onClick={()=>add(product)} className="flex flex-1 items-center justify-center gap-3 rounded-full bg-[#52765B] px-6 py-4 text-sm font-semibold text-[#F6F0DC] disabled:opacity-50"><ShoppingBag size={18}/> أضف إلى السلة</button><button onClick={()=>toggleWish(product.id)} aria-label="أضف للمفضلة" className={`grid h-14 w-14 place-items-center rounded-full border border-[#d7d0bc] ${wish.includes(product.id)?'text-[#E68A6B]':'text-[#52765B]'}`}><Heart fill={wish.includes(product.id)?'currentColor':'none'}/></button></div>
+        <div className="mt-6 grid grid-cols-2 gap-3 text-xs text-[#68705b]"><span className="flex items-center gap-2 rounded-xl bg-[#eee9d8] p-3"><Truck size={16}/> توصيل لجميع مناطق الكويت</span><span className="flex items-center gap-2 rounded-xl bg-[#eee9d8] p-3"><PackageCheck size={16}/> الدفع عند الاستلام</span></div>
+        <div className="mt-9 rounded-2xl bg-[#e8ead2] p-5"><div className="flex items-center gap-2 font-semibold"><Sprout size={17}/> نصيحة غراس</div><p className="mt-2 text-sm leading-7 text-[#68705b]">ابدأ بخطوات صغيرة وراقب نباتك؛ ستخبرك أوراقه بما يحتاجه.</p></div>
       </div>
     </div>
-  );
+    <section className="mt-20 border-t border-[#ded7c3] pt-10"><SectionTitle eyebrow="بكل بساطة" title="تفاصيل المنتج"/><p className="max-w-3xl leading-8 text-[#68705b]">{product.description}</p></section>
+  </main><Footer/></>;
 }
 
-function Router() {
-  return (
-    // Keep a shared shell (sidebar, navbar) outside the boundary so it
-    // survives a page crash.
-    <RoutedErrorBoundary>
-      <Switch>
-        <Route path="/" component={Home} />
-        <Route component={NotFound} />
-      </Switch>
-    </RoutedErrorBoundary>
-  );
+const guideArticles = [
+  {
+    slug: 'first-plant',
+    eyebrow: 'النبتة الأولى',
+    title: 'كيف تختار نباتاً يناسب مساحتك؟',
+    intro: 'ابدأ بملاحظة المكان الذي تريد أن ينمو فيه النبات، ثم اختر ما يلائم ضوءه ووقتك.',
+    sections: [
+      ['راقب الضوء أولاً', 'قرب النافذة لا يعني دائماً شمساً مباشرة. لاحظ المكان خلال اليوم واختر نباتاً يناسب مقدار الضوء الذي يصل إليه.'],
+      ['ابدأ بنبات مرن', 'النباتات سهلة العناية مثل البوتس تمنح المبتدئ فرصة للتعلم من دون خطوات معقدة.'],
+      ['اختر أصيصاً بتصريف جيد', 'فتحة التصريف تساعد على خروج الماء الزائد وتحافظ على صحة الجذور. اسقِ عندما تجف الطبقة العليا من التربة.'],
+    ],
+    category: 'plants',
+  },
+  {
+    slug: 'balcony-light',
+    eyebrow: 'ضوء شرفتك',
+    title: 'افهم الضوء قبل أن تزرع',
+    intro: 'مكان النبات وكمية الضوء فيه يحددان خياراتك أكثر من مساحة الشرفة نفسها.',
+    sections: [
+      ['ضوء الصباح ألطف', 'الشمس الصباحية غالباً أقل حرارة من شمس الظهيرة. راقب الظلال قبل تثبيت مكان الأصص.'],
+      ['ابدأ بالتدرج', 'إذا نقلت نباتاً إلى مكان أكثر إشراقاً، عرّضه للضوء الجديد تدريجياً لتمنحه فرصة للتأقلم.'],
+      ['استفد من المساحة الرأسية', 'الأرفف وحوامل النباتات تساعدك على توزيع الأصص بحسب احتياج كل نبات للضوء.'],
+    ],
+    category: 'plants',
+  },
+  {
+    slug: 'watering-basics',
+    eyebrow: 'ريّ بلا قلق',
+    title: 'متى تحتاج نباتاتك للماء؟',
+    intro: 'لا يوجد جدول واحد يناسب جميع النباتات؛ افحص التربة واستجب لحاجة كل نبتة.',
+    sections: [
+      ['افحص التربة بيدك', 'المس الطبقة العليا من التربة. إذا كانت ما تزال رطبة، انتظر قليلاً قبل الري مرة أخرى.'],
+      ['اسقِ ببطء', 'وزع الماء على سطح التربة حتى يبدأ الفائض بالخروج من فتحات التصريف. أفرغ الماء المتجمع في الصحن.'],
+      ['عدّل حسب الموسم', 'تتغير سرعة جفاف التربة مع الحرارة والضوء. افحص نباتاتك بانتظام بدلاً من الاعتماد على يوم ثابت.'],
+    ],
+    category: 'irrigation',
+  },
+] as const;
+
+function GuideArticlePage() {
+  const { slug = '' } = useParams<{ slug: string }>();
+  const article = guideArticles.find((item) => item.slug === slug);
+  if (!article) {
+    return <><Header/><main className="page-wrap py-20 text-center"><h1 className="serif text-4xl text-[#314b39]">المقال غير موجود</h1><Link href="/#journal" className="mt-5 inline-flex rounded-full bg-[#52765B] px-6 py-3 text-sm text-white no-underline">العودة إلى دليل الزراعة</Link></main><Footer/></>;
+  }
+  return <><Header/><main className="page-wrap py-8 md:py-14">
+    <div className="mb-8 flex items-center gap-2 text-xs text-[#777a64]"><Link href="/#journal" className="text-[#777a64] no-underline">دليل الزراعة</Link><ChevronLeft size={14}/><span>{article.eyebrow}</span></div>
+    <section className="grid gap-8 overflow-hidden rounded-[2rem] bg-[#f7f5ed] md:grid-cols-2 md:items-center">
+      <div className="px-7 py-10 md:px-12"><p className="eyebrow mb-4 text-[#E68A6B]">{article.eyebrow}</p><h1 className="serif text-4xl leading-tight text-[#314b39] md:text-5xl">{article.title}</h1><p className="mt-5 max-w-lg text-base leading-8 text-[#68705b]">{article.intro}</p></div>
+      <img src="/garden-hero.jpg" alt="نباتات خضراء في مساحة مضاءة" className="h-full min-h-[260px] w-full object-cover md:max-h-[430px]"/>
+    </section>
+    <article className="mx-auto max-w-3xl py-10 md:py-16">
+      {article.sections.map(([heading, body], index) => <section key={heading} className="mb-9 border-b border-[#ded7c3] pb-8"><span className="serif text-3xl text-[#E68A6B]">0{index + 1}</span><h2 className="serif mt-3 text-2xl text-[#314b39]">{heading}</h2><p className="mt-3 text-base leading-8 text-[#68705b]">{body}</p></section>)}
+      <Link href={`/shop?category=${article.category}`} className="inline-flex items-center gap-2 rounded-full bg-[#52765B] px-6 py-3 text-sm text-[#FCFBF7] no-underline">تسوّق ما يناسبك <ArrowLeft size={16}/></Link>
+    </article>
+  </main><Footer/></>;
 }
 
-function RoutedErrorBoundary({ children }: { children: ReactNode }) {
-  const [location] = useLocation();
-  return <ErrorBoundary resetKey={location}>{children}</ErrorBoundary>;
+function WishlistPage() {
+  const {wish}=useShopState();
+  const products=useListProducts(undefined,{query:{queryKey:getListProductsQueryKey(undefined)}});
+  const saved=(products.data||[]).filter(p=>wish.includes(p.id));
+  return <><Header/><main className="page-wrap min-h-[55vh] py-12 md:py-16"><p className="eyebrow mb-3 text-[#E68A6B]">احتفظ بما تحب</p><h1 className="serif text-4xl text-[#314b39] md:text-5xl">قائمة أمنياتك</h1><p className="mt-3 text-sm text-[#777a64]">كل ما أعجبك، في مكان واحد.</p><div className="mt-9">{products.isLoading?<LoadingProducts/>:products.isError?<ErrorPanel retry={()=>products.refetch()}/>:saved.length?<div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-4">{saved.map(p=><ProductCard key={p.id} product={p}/>)}</div>:<div className="rounded-[2rem] bg-[#eee8d7] px-6 py-16 text-center"><Heart className="mx-auto mb-4 text-[#E68A6B]" size={28}/><h2 className="serif text-3xl text-[#314b39]">لا شيء هنا بعد</h2><p className="mt-2 text-sm text-[#777a64]">احفظ المنتجات التي لفتت انتباهك لتعود إليها بسهولة.</p><Link href="/shop" className="mt-6 inline-flex rounded-full bg-[#52765B] px-6 py-3 text-sm text-white no-underline">تصفّح المتجر</Link></div>}</div></main><Footer/></>;
 }
 
-function App() {
-  return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-          <Router />
-        </WouterRouter>
-        <Toaster />
-      </TooltipProvider>
-    </QueryClientProvider>
-  );
+function AccountPage() {
+  const {user,isLoaded}=useUser();
+  const {signOut}=useClerk();
+  const orders=useListOrders({query:{queryKey:getListOrdersQueryKey(),enabled:!!user}});
+  const [selected,setSelected]=useState<number|null>(null);
+  const detail=useGetOrder(selected ?? 0,{query:{queryKey:getGetOrderQueryKey(selected ?? 0),enabled:!!selected}});
+  if(!isLoaded) return <><Header/><main className="page-wrap py-20"><div className="h-36 animate-pulse rounded-3xl bg-[#e9e2d1]"/></main><Footer/></>;
+  if(!user) return <><Header/><main className="page-wrap py-20 text-center"><CircleUserRound className="mx-auto mb-4 text-[#52765B]" size={34}/><h1 className="serif text-4xl">ملفك ينمو هنا</h1><p className="mt-3 text-sm text-[#777a64]">سجّل الدخول لمتابعة طلباتك وبيانات حسابك.</p><Link href="/sign-in" className="mt-6 inline-flex rounded-full bg-[#52765B] px-7 py-3 text-sm text-white no-underline">تسجيل الدخول</Link></main><Footer/></>;
+  return <><Header/><main className="page-wrap min-h-[60vh] py-12 md:py-16">
+    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#ded7c3] pb-8"><div><p className="eyebrow mb-2 text-[#E68A6B]">مساحتك في غراس</p><h1 className="serif text-4xl text-[#314b39] md:text-5xl">أهلاً، {user.firstName||'بك'}</h1><p className="mt-2 text-sm text-[#777a64]">{user.primaryEmailAddress?.emailAddress}</p></div><button onClick={()=>signOut({redirectUrl:basePath||'/'})} className="flex items-center gap-2 rounded-full border border-[#d7d0bc] px-5 py-2.5 text-sm text-[#52765B]"><LogOut size={16}/> تسجيل الخروج</button></div>
+    <div className="mt-9 grid gap-8 md:grid-cols-[.7fr_1.3fr]"><aside className="h-fit rounded-3xl bg-[#e8ead2] p-6"><UserRound className="mb-4 text-[#52765B]" size={25}/><h2 className="font-semibold">بيانات الحساب</h2><p className="mt-3 text-sm leading-7 text-[#68705b]">{user.fullName}</p><p className="text-sm text-[#68705b]">{user.primaryEmailAddress?.emailAddress}</p></aside><section><h2 className="serif mb-5 text-3xl text-[#314b39]">سجل الطلبات</h2>{orders.isLoading?<div className="h-40 animate-pulse rounded-3xl bg-[#e9e2d1]"/>:orders.isError?<ErrorPanel retry={()=>orders.refetch()}/>:orders.data?.length?<div className="space-y-3">{orders.data.map(order=><div key={order.id} className="rounded-2xl border border-[#ded7c3] bg-[#f9f5e9] p-5"><button onClick={()=>setSelected(selected===order.id?null:order.id)} className="flex w-full items-center justify-between gap-3 text-right"><div><span className="block font-semibold">طلب رقم {order.id}</span><span className="mt-1 block text-xs text-[#777a64]">{new Date(order.createdAt).toLocaleDateString('ar-KW')} · {order.items.length} منتجات</span></div><div className="flex items-center gap-3"><span className="text-sm font-semibold text-[#52765B]">{money(order.total)}</span><ChevronDown size={17}/></div></button>{selected===order.id&&<div className="mt-4 border-t border-[#ded7c3] pt-4 text-sm">{detail.isLoading?<p>جارٍ تحميل تفاصيل الطلب...</p>:detail.isError?<p className="text-[#9c604a]">تعذر تحميل التفاصيل.</p>:detail.data&&<><p className="mb-3 text-[#68705b]">الحالة: {orderStatusLabel(detail.data.status)}</p>{detail.data.items.map(item=><div key={item.productId} className="flex justify-between py-2"><span>{item.name} × {item.quantity}</span><span>{money(item.unitPrice*item.quantity)}</span></div>)}<p className="mt-3 border-t border-[#ded7c3] pt-3 font-semibold">قيمة المنتجات: {money(detail.data.total)}</p></>}</div>}</div>)}</div>:<div className="rounded-3xl bg-[#eee8d7] p-10 text-center"><PackageCheck className="mx-auto mb-3 text-[#52765B]"/><p className="font-semibold">لا توجد طلبات بعد</p><p className="mt-2 text-sm text-[#777a64]">ستجد طلباتك هنا بعد أول جولة تسوق.</p><Link href="/shop" className="mt-5 inline-flex text-sm text-[#52765B] no-underline">تسوّق الآن <ArrowLeft size={15}/></Link></div>}</section></div>
+  </main><Footer/></>;
 }
 
+function CartAndCheckout() {
+  const {cart,cartOpen,setCartOpen,checkoutOpen,setCheckoutOpen,quantity,setCart}=useShopState();
+  const createOrder=useCreateOrder();
+  const client=useQueryClient();
+  const total=cart.reduce((sum,line)=>sum+line.product.price*line.quantity,0);
+  const [error,setError]=useState('');
+  const [success,setSuccess]=useState<Order|null>(null);
+  const submit=(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();setError('');
+    const form=new FormData(event.currentTarget);
+    createOrder.mutate({data:{
+      customerName:String(form.get('customerName')),email:String(form.get('email')),phone:String(form.get('phone')),
+      city:String(form.get('city')),address:String(form.get('address')),notes:String(form.get('notes')||''),
+      paymentMethod:'cash-on-delivery',items:cart.map(line=>({productId:line.product.id,quantity:line.quantity})),
+      }},{onSuccess:order=>{setSuccess(order);setCart([]);setCartOpen(false);client.invalidateQueries({queryKey:getListOrdersQueryKey()});},onError:()=>setError('تعذر إرسال طلبك الآن. يرجى المحاولة مجدداً.')});
+  };
+  return <>
+    {cartOpen&&<div className="fixed inset-0 z-50 bg-[#1d3025]/35" onMouseDown={e=>{if(e.target===e.currentTarget)setCartOpen(false)}}><aside className="absolute bottom-0 left-0 top-0 flex w-full max-w-[460px] flex-col bg-[#FCFBF7] p-6 shadow-xl" dir="rtl"><div className="flex items-center justify-between border-b border-[#ded7c3] pb-5"><div><h2 className="serif text-3xl">سلتك</h2><p className="mt-1 text-xs text-[#777a64]">{cart.reduce((n,l)=>n+l.quantity,0)} منتجات مختارة</p></div><button onClick={()=>setCartOpen(false)} aria-label="إغلاق السلة" className="rounded-full p-2 hover:bg-[#e9e2d1]"><X/></button></div>
+      <div className="flex-1 overflow-y-auto py-5">{cart.length?cart.map(line=><div key={line.product.id} className="flex gap-4 border-b border-[#e4dcc9] py-4"><img src={line.product.image} alt={line.product.name} className="h-24 w-20 rounded-xl object-cover"/><div className="flex flex-1 flex-col"><p className="font-semibold">{line.product.name}</p><p className="mt-1 text-sm text-[#777a64]">{money(line.product.price)}</p><div className="mt-auto flex items-center justify-between"><div className="flex items-center gap-3 rounded-full border border-[#d7d0bc] px-2 py-1"><button onClick={()=>quantity(line.product.id,-1)} aria-label="تقليل الكمية"><Minus size={13}/></button><span className="text-sm">{line.quantity}</span><button onClick={()=>quantity(line.product.id,1)} aria-label="زيادة الكمية"><Plus size={13}/></button></div><span className="text-sm font-semibold">{money(line.product.price*line.quantity)}</span></div></div></div>):<div className="grid h-full place-items-center text-center"><div><ShoppingBag className="mx-auto mb-3 text-[#52765B]" size={28}/><p className="font-semibold">سلتك تنتظر أول اختيار</p><button onClick={()=>setCartOpen(false)} className="mt-4 text-sm text-[#52765B]">تابع التسوق</button></div></div>}</div>
+      {cart.length>0&&<div className="border-t border-[#ded7c3] pt-5"><div className="mb-1 flex justify-between text-sm"><span>قيمة المنتجات</span><b className="text-[#52765B]">{money(total)}</b></div><p className="mb-4 text-xs text-[#777a64]">تُؤكد رسوم التوصيل بعد إرسال الطلب.</p><button onClick={()=>{setCartOpen(false);setCheckoutOpen(true)}} className="w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC]">متابعة إلى إتمام الطلب</button><p className="mt-3 text-center text-xs text-[#777a64]">الدفع نقداً عند الاستلام · التوصيل داخل الكويت</p></div>}</aside></div>}
+    {checkoutOpen&&<div className="fixed inset-0 z-[60] grid place-items-center overflow-y-auto bg-[#1d3025]/45 p-4" onMouseDown={e=>{if(e.target===e.currentTarget)setCheckoutOpen(false)}}><section className="my-6 w-full max-w-[650px] rounded-[2rem] bg-[#FCFBF7] p-6 md:p-9" dir="rtl"><div className="flex items-center justify-between border-b border-[#ded7c3] pb-4"><div><p className="eyebrow text-[#E68A6B]">خطوة أخيرة</p><h2 className="serif mt-1 text-3xl">إتمام الطلب</h2></div><button aria-label="إغلاق" onClick={()=>setCheckoutOpen(false)}><X/></button></div>
+      {success?<div className="py-10 text-center"><Check className="mx-auto mb-4 rounded-full bg-[#D5DF79] p-2 text-[#314b39]" size={48}/><h3 className="serif text-3xl">شكراً لطلبك</h3><p className="mt-2 text-sm text-[#777a64]">رقم طلبك {success.id} · قيمة المنتجات {money(success.total)}</p></div>:<form onSubmit={submit} className="mt-5"><div className="mb-5 rounded-2xl bg-[#e9e7d2] p-4"><div className="flex justify-between text-sm"><span>عدد المنتجات: {cart.reduce((n,l)=>n+l.quantity,0)}</span><b>{money(total)}</b></div><p className="mt-2 text-xs text-[#68705b]">قيمة المنتجات قبل رسوم التوصيل · الدفع نقداً عند الاستلام فقط</p></div><div className="grid gap-4 sm:grid-cols-2">{[['customerName','الاسم الكامل','text'],['email','البريد الإلكتروني','email'],['phone','رقم الهاتف','tel'],['city','المدينة','text']].map(([name,label,type])=><label key={name} className="text-xs font-semibold">{label}<input required name={name} type={type} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>)}</div><label className="mt-4 block text-xs font-semibold">العنوان بالتفصيل<textarea required name="address" minLength={5} rows={3} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label><label className="mt-4 block text-xs font-semibold">ملاحظات (اختياري)<textarea name="notes" rows={2} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>{error&&<p role="alert" className="mt-4 text-sm text-[#b45c45]">{error}</p>}<button disabled={createOrder.isPending||cart.length===0} className="mt-6 w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC] disabled:opacity-60">{createOrder.isPending?'جارٍ إرسال الطلب...':'تأكيد الطلب'}</button></form>}
+    </section></div>}
+  </>;
+}
+
+function SignInPage() { return <div className="auth-bg flex min-h-[100dvh] flex-col items-center justify-center px-4 py-10"><Link href="/" className="serif mb-6 text-4xl text-[#52765B] no-underline">غراس</Link><p className="mb-5 text-sm text-[#68705b]">مرحباً بعودتك إلى مساحتك الخضراء</p><SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} /></div>; }
+function SignUpPage() { return <div className="auth-bg flex min-h-[100dvh] flex-col items-center justify-center px-4 py-10"><Link href="/" className="serif mb-6 text-4xl text-[#52765B] no-underline">غراس</Link><p className="mb-5 text-sm text-[#68705b]">ابدأ رحلتك الصغيرة مع غراس</p><SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} /></div>; }
+function ProtectedAccount() { const {isLoaded,isSignedIn}=useUser(); if(!isLoaded)return <div className="min-h-[60vh] animate-pulse bg-[#eee8d7]"/>; return isSignedIn?<AccountPage/>:<SignInPrompt/>; }
+function SignInPrompt(){return <><Header/><main className="page-wrap py-24 text-center"><h1 className="serif text-4xl">هذه المساحة لك</h1><p className="mt-3 text-sm text-[#777a64]">سجّل الدخول للاطلاع على طلباتك.</p><Link href="/sign-in" className="mt-6 inline-flex rounded-full bg-[#52765B] px-6 py-3 text-sm text-white no-underline">تسجيل الدخول</Link></main><Footer/></>}
+
+function HomeRedirect(){return <HomePage/>;}
+function RouterContent(){
+  const [location,setLocation]=useLocation();
+  return <ErrorBoundary resetKey={location}><StoreProvider><Switch>
+    <Route path="/" component={HomeRedirect}/>
+    <Route path="/shop" component={ShopPage}/>
+    <Route path="/product/:id" component={ProductPage}/>
+    <Route path="/guide/:slug" component={GuideArticlePage}/>
+    <Route path="/wishlist" component={WishlistPage}/>
+    <Route path="/account" component={ProtectedAccount}/>
+    <Route path="/sign-in/*?" component={SignInPage}/>
+    <Route path="/sign-up/*?" component={SignUpPage}/>
+    <Route component={NotFound}/>
+  </Switch><CartAndCheckout/></StoreProvider></ErrorBoundary>;
+}
+function ClerkRoutes(){
+  const [,setLocation]=useLocation();
+  return <ClerkProvider publishableKey={clerkPubKey} proxyUrl={clerkProxyUrl} appearance={{
+    options:{logoPlacement:'inside',logoLinkUrl:basePath||'/',logoImageUrl:`${window.location.origin}${basePath}/logo.svg`},
+    variables:{colorPrimary:'#52765B',colorForeground:'#314b39',colorMutedForeground:'#68705b',colorDanger:'#b95e48',colorBackground:'#FCFBF7',colorInput:'#fbf7e9',colorInputForeground:'#314b39',colorNeutral:'#314b39',fontFamily:"'IBM Plex Sans Arabic', sans-serif",borderRadius:'1rem'},
+    elements:{rootBox:'w-full flex justify-center',cardBox:'bg-[#FCFBF7] rounded-[1.5rem] w-[440px] max-w-full overflow-hidden',card:'!shadow-none !border border-[#ded7c3] !bg-transparent',footer:'!shadow-none !bg-transparent',headerTitle:'text-[#314b39]',headerSubtitle:'text-[#68705b]',formFieldLabel:'text-[#314b39]',formFieldInput:'bg-[#fbf7e9] border-[#ded7c3]',formButtonPrimary:'bg-[#52765B] hover:bg-[#405e48]',footerActionLink:'text-[#52765B]',footerActionText:'text-[#68705b]'}
+   }} signInUrl={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`}
+  localization={ghirasClerkLocalization}
+  routerPush={to=>setLocation(stripBase(to))} routerReplace={to=>setLocation(stripBase(to),{replace:true})}>
+    <div dir="rtl" className="min-h-[100dvh]">
+      <ClerkQueryClientCacheInvalidator/>
+      <RouterContent/>
+    </div>
+  </ClerkProvider>;
+}
+function ClerkQueryClientCacheInvalidator(){
+  const {addListener}=useClerk();
+  const client=useQueryClient();
+  const previousUserId=useRef<string|null|undefined>(undefined);
+  useEffect(()=>{
+    const unsubscribe=addListener(({user})=>{
+      const userId=user?.id??null;
+      if(previousUserId.current!==undefined&&previousUserId.current!==userId)client.clear();
+      previousUserId.current=userId;
+    });
+    return unsubscribe;
+  },[addListener,client]);
+  return null;
+}
+function App(){
+  if(!clerkPubKey) return <div className="grid min-h-[100dvh] place-items-center bg-[#FCFBF7] p-6 text-center" dir="rtl"><div><p className="serif text-4xl text-[#52765B]">غراس</p><p className="mt-3 text-sm text-[#68705b]">تعذر تحميل إعداد تسجيل الدخول. يرجى المحاولة لاحقاً.</p></div></div>;
+  return <QueryClientProvider client={queryClient}><TooltipProvider><WouterRouter base={basePath}><ClerkRoutes/></WouterRouter><Toaster/></TooltipProvider></QueryClientProvider>;
+}
 export default App;
