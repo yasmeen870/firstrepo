@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "غراس — متجر زراعي"
+description = "متجر عربي متكامل للمستلزمات الزراعية والنباتات، يخدم المبتدئين والهواة والمحترفين عبر تجربة RTL متجاوبة."
+version = "1.0.0"
+id = "artifacts/ghiras-store"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 25004
+
+[services.development]
+run = "pnpm --filter @workspace/ghiras-store run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/ghiras-store", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/ghiras-store/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "25004"
+BASE_PATH = "/"
