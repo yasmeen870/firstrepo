@@ -336,11 +336,12 @@ function HomePage() {
         </div>
         <div aria-hidden={activeHeroSlide !== 1} inert={activeHeroSlide !== 1} className={`absolute inset-0 transition-[opacity,transform] duration-700 ease-in-out motion-reduce:transition-none ${activeHeroSlide === 1 ? 'translate-x-0 scale-100 opacity-100' : 'pointer-events-none translate-x-3 scale-[1.02] opacity-0'}`}>
           <img src="/hero-products.webp" alt="أدوات ومنتجات غراس للعناية بالنباتات" className="absolute inset-0 h-full w-full object-cover" data-testid="img-hero-products"/>
-          <div className="absolute inset-0 bg-gradient-to-t from-[#263d2e]/75 via-[#263d2e]/15 to-transparent"/>
+          <div className="absolute inset-0 bg-[#263d2e]/25"/>
+          <div className="absolute inset-0 bg-gradient-to-t from-[#263d2e]/75 via-[#263d2e]/35 to-transparent"/>
           <div className="relative flex min-h-[550px] items-end px-6 pb-24 pt-14 md:min-h-[590px] md:px-16 md:pb-28">
             <div className="max-w-[520px] text-white">
               <p className="eyebrow mb-4 text-[#D5DF79]">اختيارات تنمو معك</p>
-              <h2 className="serif text-4xl font-medium leading-tight md:text-6xl">كل مساحة تستحق خضرتها.</h2>
+              <h2 className="serif text-4xl font-medium leading-tight md:text-6xl">حديقتك تبدأ من هنا..</h2>
               <p className="mt-4 max-w-lg text-sm leading-7 text-white/90 md:text-base">اكتشف منتجات مختارة لتجعل العناية بنباتاتك أسهل وأجمل.</p>
               <Link href="/shop" className="mt-7 inline-flex items-center gap-3 rounded-full bg-[#52765B] px-7 py-3.5 text-sm font-semibold text-white no-underline transition-colors hover:bg-[#405e48]" data-testid="link-hero-discover-products">اكتشف المنتجات <ArrowLeft size={16}/></Link>
             </div>
