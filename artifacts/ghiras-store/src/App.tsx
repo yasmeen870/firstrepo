@@ -355,8 +355,9 @@ function HomePage() {
           </div>
         </div>
       </section>
-      <section id="categories" className="mt-12 bg-[#314b39] py-16 md:mt-16 md:py-24">
-        <div className="page-wrap">
+      <section id="categories" className="relative isolate mt-12 overflow-hidden bg-[#314b39] py-16 md:mt-16 md:py-24">
+        <img src="/hero-botanical-line.png" alt="" aria-hidden="true" className="pointer-events-none absolute -left-8 top-2 z-0 h-[230px] w-auto brightness-0 invert opacity-[0.1] md:left-16 md:top-4 md:h-[360px] md:opacity-[0.12]"/>
+        <div className="page-wrap relative z-10">
           <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 md:mb-10">
             <div><p className="eyebrow mb-2 text-[#E68A6B]">مساحة لكل شغف</p><h2 className="serif text-3xl font-medium text-[#FCFBF7] md:text-[40px]">تسوّق حسب احتياجك</h2></div>
             <Link href="/shop" className="inline-flex items-center gap-2 text-sm text-[#D5DF79] no-underline transition-colors hover:text-white">اكتشف كل المنتجات <ArrowLeft size={16}/></Link>
