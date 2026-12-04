@@ -180,7 +180,7 @@ function Header() {
     >
       <div className="mx-auto max-w-[1180px]">
         <nav aria-label="التنقل الرئيسي" className="flex min-h-[68px] items-center justify-between gap-2 rounded-full bg-white px-4 py-2 shadow-[0_12px_34px_rgba(49,75,57,0.12)] ring-1 ring-[#52765B]/10 md:min-h-[76px] md:px-7">
-        <Link href="/" className="flex items-center gap-2 text-[#52765B] no-underline">
+        <Link href="/" className="flex shrink-0 items-center gap-2 text-[#52765B] no-underline">
           <img src="/ghiras-logo.webp" alt="غراس" className="h-[48px] w-auto object-contain sm:h-[54px] md:h-[58px]" data-testid="img-header-logo"/>
           <span className="hidden border-r border-[#d7dfd3] pr-2 text-[10px] leading-4 text-[#777a64] sm:block">مساحة تنمو<br/>معك</span>
         </Link>
@@ -325,7 +325,8 @@ function HomePage() {
             <source src="/ghiras-unboxing.mp4" type="video/mp4"/>
           </video>
           <div className="absolute inset-0 bg-gradient-to-l from-black/75 via-black/45 to-black/10"/>
-          <div className="relative flex min-h-[550px] items-center px-6 py-14 md:min-h-[590px] md:px-16">
+          <img src="/hero-botanical-line.png" alt="" aria-hidden="true" className="pointer-events-none absolute left-[-1.25rem] top-1/2 z-[2] h-[72%] w-auto -translate-y-1/2 opacity-[0.08] sm:left-0 sm:opacity-[0.12] md:left-8 md:h-[82%] md:opacity-[0.16]"/>
+          <div className="relative z-10 flex min-h-[550px] items-center px-6 py-14 md:min-h-[590px] md:px-16">
             <div className="max-w-[560px] text-white">
               <span className="mb-5 inline-flex rounded-full bg-[#E68A6B] px-4 py-2 text-xs font-semibold text-[#263d2e]">خصم 30% على أول طلب</span>
               <h1 className="serif mt-1 text-[42px] font-medium leading-[1.25] md:text-[64px]">من البذرة إلى نبتة</h1>
