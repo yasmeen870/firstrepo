@@ -85,14 +85,23 @@ function Header() {
   const [mobileNav, setMobileNav] = useState(false);
   const [storeMenuOpen, setStoreMenuOpen] = useState(false);
   const [mobileStoreOpen, setMobileStoreOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const { cart, setCartOpen } = useShopState();
   const { isSignedIn } = useUser();
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
+  const search = useSearch();
   const [hash, setHash] = useState(() => window.location.hash);
   const [navVisible, setNavVisible] = useState(true);
   const navRef = useRef<HTMLElement | null>(null);
   const storeMenuRef = useRef<HTMLDivElement | null>(null);
   const storeMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const searchPanelRef = useRef<HTMLDivElement | null>(null);
+  const searchButtonRef = useRef<HTMLButtonElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    setSearchQuery(new URLSearchParams(search).get('q') || '');
+  }, [search]);
   useEffect(() => {
     const syncHash = () => setHash(window.location.hash);
     window.addEventListener('hashchange', syncHash);
@@ -124,6 +133,27 @@ function Header() {
     document.addEventListener('keydown', closeOnEscape);
     return () => document.removeEventListener('keydown', closeOnEscape);
   }, [mobileStoreOpen]);
+  useEffect(() => {
+    if (!searchOpen) return;
+    const focusFrame = window.requestAnimationFrame(() => searchInputRef.current?.focus());
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!searchPanelRef.current?.contains(target) && !searchButtonRef.current?.contains(target)) setSearchOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSearchOpen(false);
+        searchButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [searchOpen]);
   useEffect(() => {
     let previousY = window.scrollY;
     let accumulatedDelta = 0;
@@ -169,6 +199,18 @@ function Header() {
   const storeCategoryHref = (category: string) => category === 'offers' ? '/shop?collection=offers' : `/shop?category=${category}`;
   const path = location.split(/[?#]/)[0] || '/';
   const activeHash = location.includes('#') ? `#${location.split('#')[1].split('?')[0]}` : hash;
+  const submitSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const query = searchQuery.trim();
+    setSearchOpen(false);
+    setMobileNav(false);
+    setLocation(query ? `/shop?q=${encodeURIComponent(query)}` : '/shop');
+  };
+  const toggleSearch = () => {
+    setSearchOpen((open) => !open);
+    setMobileNav(false);
+    setMobileStoreOpen(false);
+  };
   const isActive = (href: string) => {
     if (href === '/') return path === '/' && !activeHash;
     if (href === '/shop') return path === '/shop' || path.startsWith('/product/');
@@ -185,7 +227,7 @@ function Header() {
       onFocusCapture={() => setNavVisible(true)}
       className={`sticky top-0 z-40 bg-transparent px-3 pt-3 transition-transform duration-300 ease-out will-change-transform motion-reduce:transition-none md:px-5 md:pt-4 ${navVisible ? 'translate-y-0' : '-translate-y-full'}`}
     >
-      <div className="mx-auto max-w-[1180px]">
+      <div className="relative mx-auto max-w-[1180px]">
         <nav aria-label="التنقل الرئيسي" className="flex min-h-[68px] items-center justify-between gap-2 rounded-full bg-white px-4 py-2 shadow-[0_12px_34px_rgba(49,75,57,0.12)] ring-1 ring-[#52765B]/10 md:min-h-[76px] md:px-7">
         <Link href="/" className="flex shrink-0 items-center gap-2 text-[#52765B] no-underline">
           <img src="/ghiras-logo.webp" alt="غراس" className="h-[40px] w-auto object-contain sm:h-[44px] md:h-[48px]" data-testid="img-header-logo"/>
@@ -224,12 +266,22 @@ function Header() {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-0.5 text-[#52765B] sm:gap-1">
-          <Link href="/shop" aria-label="بحث في المتجر" className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45"><Search size={19}/></Link>
+          <button ref={searchButtonRef} type="button" aria-label={searchOpen ? 'إغلاق البحث' : 'فتح البحث'} aria-expanded={searchOpen} aria-controls="navbar-search-panel" onClick={toggleSearch} className={`grid h-10 w-10 place-items-center rounded-full transition ${searchOpen ? 'bg-[#D5DF79] text-[#52765B]' : 'hover:bg-[#D5DF79]/45'}`}><Search size={19}/></button>
           <Link href={isSignedIn ? '/account' : '/sign-in'} aria-label="حسابي" className="hidden h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45 sm:grid"><UserRound size={19}/></Link>
           <button onClick={() => setCartOpen(true)} aria-label="فتح السلة" className="relative grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45"><ShoppingBag size={18}/>{cart.length > 0 && <b className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#E68A6B] px-1 text-[9px] text-white">{cart.reduce((n,l)=>n+l.quantity,0)}</b>}</button>
           <button className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45 md:hidden" aria-label={mobileNav ? 'إغلاق القائمة' : 'فتح القائمة'} aria-expanded={mobileNav} onClick={() => { setMobileNav(!mobileNav); setMobileStoreOpen(false); }}>{mobileNav ? <X size={20}/> : <Menu size={20}/>}</button>
         </div>
         </nav>
+        {searchOpen && <div id="navbar-search-panel" ref={searchPanelRef} className="absolute left-0 right-0 top-full z-50 mt-2 px-1 sm:left-auto sm:right-0 sm:w-[min(520px,calc(100vw-2rem))]">
+          <form role="search" onSubmit={submitSearch} className="flex items-center gap-2 rounded-2xl border border-[#52765B]/10 bg-white p-3 shadow-[0_14px_38px_rgba(49,75,57,0.18)]">
+            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-3">
+              <Search aria-hidden="true" size={17} className="shrink-0 text-[#77816a]"/>
+              <input ref={searchInputRef} type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="ابحث عن نبات أو أداة..." aria-label="ابحث عن منتج" autoComplete="off" className="w-full min-w-0 bg-transparent py-3 text-sm text-[#314b39] outline-none placeholder:text-[#92927f]"/>
+              {searchQuery && <button type="button" aria-label="مسح البحث" onClick={() => { setSearchQuery(''); searchInputRef.current?.focus(); }} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#77816a] transition hover:bg-[#D5DF79]/45"><X size={15}/></button>}
+            </div>
+            <button type="submit" className="shrink-0 rounded-xl bg-[#52765B] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#405e48]">بحث</button>
+          </form>
+        </div>}
         {mobileNav && <nav aria-label="التنقل على الهاتف" className="mt-2 rounded-[1.75rem] bg-white p-2 shadow-[0_12px_34px_rgba(49,75,57,0.12)] ring-1 ring-[#52765B]/10 md:hidden">
           {links.map(([label, href]) => label === 'المتجر' ? <div key={href} className="mb-1">
             <button type="button" aria-expanded={mobileStoreOpen} aria-controls="mobile-store-categories" aria-current={isActive('/shop') ? 'page' : undefined}
