@@ -10,7 +10,7 @@ import {
 } from '@workspace/api-client-react';
 import { Link, Route, Router as WouterRouter, Switch, useLocation, useParams, useSearch } from 'wouter';
 import {
-  ArrowLeft, ArrowUpLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Flower2, Heart, Leaf, Menu, Minus,
+  ArrowLeft, ArrowUpLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Flower2, Gift, Heart, Leaf, Menu, Minus,
   PackageCheck, Plus, Search, ShoppingBag, SlidersHorizontal, Sprout, UserRound, X, Truck,
   Mail, MapPin, LogOut, CircleUserRound,
 } from 'lucide-react';
@@ -43,9 +43,9 @@ const orderStatusLabel = (status: string) => ({
   cancelled: 'ملغي',
 }[status] || status);
 const experienceLevels = [
-  { title: 'مبتدئ', level: 'beginner', description: 'خطوات بسيطة لبداية زراعية موفقة.', Icon: Sprout },
-  { title: 'هاوي', level: 'hobbyist', description: 'خيارات تلهم شغفك وتوسّع تجربتك.', Icon: Leaf },
-  { title: 'محترف', level: 'professional', description: 'مستلزمات متقدمة لنمو مستمر.', Icon: Flower2 },
+  { title: 'مبتدئ', level: 'beginner', Icon: Sprout },
+  { title: 'هاوي', level: 'hobbyist', Icon: Leaf },
+  { title: 'محترف', level: 'professional', Icon: Flower2 },
 ];
 const cartKey = 'ghiras-cart-v1';
 const wishKey = 'ghiras-wishlist-v1';
@@ -163,8 +163,9 @@ function Header() {
     ['التربة والأسمدة', 'soil'],
     ['الأصص', 'pots'],
     ['أدوات الزراعة', 'tools'],
-    ['معدات الري', 'irrigation'],
+    ['هدايا وعروض', 'offers'],
   ];
+  const storeCategoryHref = (category: string) => category === 'offers' ? '/shop?collection=offers' : `/shop?category=${category}`;
   const path = location.split(/[?#]/)[0] || '/';
   const activeHash = location.includes('#') ? `#${location.split('#')[1].split('?')[0]}` : hash;
   const isActive = (href: string) => {
@@ -191,16 +192,33 @@ function Header() {
         </Link>
         <div className="hidden items-center gap-1 md:flex">
           {links.filter(([label]) => label !== 'المتجر').map(([label, href]) => <Link key={href} href={href} aria-current={isActive(href) ? 'page' : undefined} className={navLinkClass(href)}>{label}</Link>)}
-          <div ref={storeMenuRef} className="relative">
+          <div
+            ref={storeMenuRef}
+            className="relative"
+            onPointerEnter={(event) => { if (event.pointerType === 'mouse') setStoreMenuOpen(true); }}
+            onPointerLeave={(event) => {
+              if (event.pointerType === 'mouse' && !event.currentTarget.contains(document.activeElement)) setStoreMenuOpen(false);
+            }}
+          >
             <button ref={storeMenuButtonRef} type="button" aria-expanded={storeMenuOpen} aria-controls="desktop-store-categories" aria-current={isActive('/shop') ? 'page' : undefined}
-              onClick={() => setStoreMenuOpen((open) => !open)}
+              onClick={(event) => setStoreMenuOpen((open) => event.detail === 0 ? !open : true)}
               className={`${navLinkClass('/shop')} flex items-center gap-2`}>
               المتجر <ChevronDown size={15} className={`transition-transform ${storeMenuOpen ? 'rotate-180' : ''}`}/>
             </button>
-            {storeMenuOpen && <div id="desktop-store-categories" className="absolute right-0 top-full z-50 mt-3 w-64 rounded-2xl border border-[#52765B]/10 bg-white p-2 shadow-[0_14px_38px_rgba(49,75,57,0.16)]">
-              <Link href="/shop" onClick={() => setStoreMenuOpen(false)} className="block rounded-xl px-4 py-3 text-sm font-semibold text-[#52765B] no-underline transition-colors hover:bg-[#D5DF79]/45">جميع المنتجات</Link>
-              <div className="my-1 border-t border-[#ded7c3]"/>
-              {storeCategories.map(([label, category]) => <Link key={category} href={`/shop?category=${category}`} onClick={() => setStoreMenuOpen(false)} className="block rounded-xl px-4 py-2.5 text-sm text-[#52765B] no-underline transition-colors hover:bg-[#D5DF79]/45">{label}</Link>)}
+            {storeMenuOpen && <div id="desktop-store-categories" className="absolute right-0 top-full z-50 w-72 pt-3">
+              <div className="rounded-2xl border border-[#52765B]/10 bg-white p-2 shadow-[0_14px_38px_rgba(49,75,57,0.16)]">
+                <Link href="/shop" onClick={() => setStoreMenuOpen(false)} className="block rounded-xl px-4 py-3 text-sm font-semibold text-[#52765B] no-underline transition-colors hover:bg-[#D5DF79]/45">جميع المنتجات</Link>
+                <p className="px-4 pb-2 pt-3 text-[11px] font-semibold text-[#9a9b83]">تسوّق حسب الفئة</p>
+                <div className="mb-1 border-t border-[#ded7c3]"/>
+                {storeCategories.map(([label, category]) => category === 'offers' ? (
+                  <Link key={category} href={storeCategoryHref(category)} onClick={() => setStoreMenuOpen(false)} className="my-1 flex items-center justify-between rounded-xl bg-[#E68A6B]/15 px-4 py-2.5 text-sm font-semibold text-[#9E523F] no-underline transition-colors hover:bg-[#E68A6B]/25">
+                  <span className="flex items-center gap-2"><Gift aria-hidden="true" size={16} className="text-[#D87558]"/>{label}</span>
+                    <span className="rounded-full bg-[#E68A6B] px-2 py-0.5 text-[10px] font-semibold text-[#314b39]">خصم</span>
+                  </Link>
+                ) : (
+                  <Link key={category} href={storeCategoryHref(category)} onClick={() => setStoreMenuOpen(false)} className="block rounded-xl px-4 py-2.5 text-sm text-[#52765B] no-underline transition-colors hover:bg-[#D5DF79]/45">{label}</Link>
+                ))}
+              </div>
             </div>}
           </div>
         </div>
@@ -220,7 +238,14 @@ function Header() {
             </button>
             {mobileStoreOpen && <div id="mobile-store-categories" className="mb-2 mr-4 border-r border-[#D5DF79] pr-3">
               <Link href="/shop" onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} className="block rounded-full px-4 py-2.5 text-sm font-semibold text-[#52765B] no-underline hover:bg-[#D5DF79]/45">جميع المنتجات</Link>
-              {storeCategories.map(([categoryLabel, category]) => <Link key={category} href={`/shop?category=${category}`} onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} className="block rounded-full px-4 py-2.5 text-sm text-[#52765B] no-underline hover:bg-[#D5DF79]/45">{categoryLabel}</Link>)}
+               {storeCategories.map(([categoryLabel, category]) => category === 'offers' ? (
+                 <Link key={category} href={storeCategoryHref(category)} onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} className="my-1 flex items-center justify-between rounded-full bg-[#E68A6B]/15 px-4 py-2.5 text-sm font-semibold text-[#9E523F] no-underline hover:bg-[#E68A6B]/25">
+                   <span className="flex items-center gap-2"><Gift aria-hidden="true" size={15} className="text-[#D87558]"/>{categoryLabel}</span>
+                   <span className="rounded-full bg-[#E68A6B] px-2 py-0.5 text-[10px] font-semibold text-[#314b39]">خصم</span>
+                 </Link>
+               ) : (
+                 <Link key={category} href={storeCategoryHref(category)} onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} className="block rounded-full px-4 py-2.5 text-sm text-[#52765B] no-underline hover:bg-[#D5DF79]/45">{categoryLabel}</Link>
+               ))}
             </div>}
           </div> : <Link onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} key={href} href={href} aria-current={isActive(href) ? 'page' : undefined} className={`mb-1 block rounded-full px-5 py-3 text-sm no-underline last:mb-0 ${isActive(href) ? 'bg-[#D5DF79] font-semibold text-[#52765B]' : 'text-[#52765B] hover:bg-[#D5DF79]/45'}`}>{label}</Link>)}
           <Link onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} href={isSignedIn ? '/account' : '/sign-in'} className="block rounded-full px-5 py-3 text-sm text-[#52765B] no-underline hover:bg-[#D5DF79]/45">حسابي</Link>
@@ -359,38 +384,29 @@ function HomePage() {
           </div>
         </div>
       </section>
-      <section aria-labelledby="experience-level-title" className="page-wrap relative isolate mt-8 mb-12 overflow-hidden rounded-[1.8rem] bg-[#E8EED9] px-4 py-7 text-[#314b39] md:mt-10 md:mb-16 md:px-8 md:py-10">
+      <section aria-labelledby="experience-level-title" className="page-wrap relative isolate mt-8 mb-12 overflow-hidden rounded-[1.8rem] bg-[#D5DF79] px-4 py-7 text-[#314b39] md:mt-10 md:mb-16 md:px-9 md:py-8">
         <svg aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 h-full w-full opacity-30" viewBox="0 0 1440 640" preserveAspectRatio="none">
           <path d="M-40 510 C210 430 300 570 520 480 S830 360 1030 475 S1290 580 1480 420" fill="none" stroke="#E68A6B" strokeWidth="1.5"/>
           <path d="M70 150 C310 235 410 70 655 152 S1000 245 1370 95" fill="none" stroke="#E68A6B" strokeWidth="1"/>
           <circle cx="255" cy="204" r="4" fill="#E68A6B"/>
           <circle cx="1165" cy="476" r="4" fill="#E68A6B"/>
         </svg>
-        <div className="relative z-10 mx-auto max-w-6xl">
-          <header className="mb-5 text-center md:mb-7">
-            <h2 id="experience-level-title" className="serif text-3xl font-medium leading-tight text-[#314b39] md:text-4xl">لكل مستوى، غراس يعرفك.</h2>
+        <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col justify-center gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <header className="text-center sm:text-right">
+            <h2 id="experience-level-title" className="serif text-2xl font-medium leading-tight text-[#314b39] md:text-3xl">لكل مستوى، غراس يعرفك.</h2>
             <p className="mt-2 text-sm font-medium text-[#52765B]">اختر طريقك معنا</p>
-            <span aria-hidden="true" className="mx-auto mt-4 block h-px w-14 bg-[#E68A6B]"/>
+            <span aria-hidden="true" className="mx-auto mt-3 block h-px w-12 bg-[#E68A6B] sm:mr-0"/>
           </header>
-          <div className="grid gap-3 md:grid-cols-3 md:gap-5">
-            {experienceLevels.map(({ title, level, description, Icon }) => (
+          <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:justify-end sm:gap-2.5">
+            {experienceLevels.map(({ title, level, Icon }) => (
               <Link
                 key={level}
                 href={`/shop?level=${level}`}
-                aria-label={`${title}: ${description}`}
-              className="group relative flex min-h-[88px] items-center gap-3 overflow-hidden rounded-[1.2rem] border border-[#52765B]/10 bg-[#FCFBF7] p-3 text-[#314b39] no-underline shadow-[0_8px_18px_rgba(31,53,39,0.09)] transition duration-300 ease-out hover:-translate-y-1 hover:border-[#E68A6B]/65 hover:shadow-[0_14px_26px_rgba(31,53,39,0.16)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E68A6B] focus-visible:ring-offset-4 focus-visible:ring-offset-[#E8EED9] md:min-h-[190px] md:flex-col md:justify-center md:gap-4 md:p-6 md:text-center"
+                aria-label={`تصفح منتجات مستوى ${title}`}
+                className="group inline-flex min-w-0 min-h-11 items-center justify-center gap-1.5 rounded-full border border-[#52765B]/35 bg-[#FCFBF7]/90 px-2 py-2.5 text-[13px] font-semibold text-[#314b39] no-underline shadow-[0_4px_10px_rgba(31,53,39,0.08)] transition duration-300 ease-out hover:-translate-y-0.5 hover:border-[#52765B] hover:bg-[#52765B] hover:text-white hover:shadow-[0_8px_16px_rgba(31,53,39,0.16)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E68A6B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#D5DF79] sm:gap-2 sm:px-4 sm:py-3 sm:text-sm"
               >
-                <span aria-hidden="true" className="absolute right-0 top-0 h-1 w-full bg-gradient-to-l from-[#E68A6B]/80 via-[#E68A6B]/25 to-transparent md:h-1.5"/>
-                <span aria-hidden="true" className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#52765B]/10 text-[#52765B] transition duration-300 group-hover:scale-105 group-hover:bg-[#E68A6B]/15 group-hover:text-[#405e48] md:h-16 md:w-16 md:rounded-[1.3rem]">
-                  <Icon size={32} strokeWidth={1.55}/>
-                </span>
-                <span className="min-w-0 flex-1 md:flex-none">
-                  <span className="block text-lg font-semibold md:text-xl">{title}</span>
-                  <span className="mt-1 block text-sm leading-6 text-[#68705b]">{description}</span>
-                  <span aria-hidden="true" className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-[#52765B]">
-                    اكتشف المنتجات <ArrowLeft size={15} className="transition-transform duration-300 group-hover:-translate-x-1"/>
-                  </span>
-                </span>
+                <Icon aria-hidden="true" size={17} strokeWidth={1.8} className="shrink-0 transition-transform duration-300 group-hover:scale-110"/>
+                <span className="whitespace-nowrap">{title}</span>
               </Link>
             ))}
           </div>
@@ -436,6 +452,7 @@ function ShopPage() {
   const search = useSearch();
   const [queryText,setQueryText] = useState(()=>new URLSearchParams(window.location.search).get('q')||'');
   const [category,setCategory] = useState(()=>new URLSearchParams(window.location.search).get('category')||'');
+  const [offersOnly,setOffersOnly] = useState(()=>new URLSearchParams(window.location.search).get('collection')==='offers');
   const [level,setLevel] = useState(()=>{
     const value=new URLSearchParams(window.location.search).get('level')||'';
     const aliases:Record<string,string>={'مبتدئ':'beginner','هاوٍ':'hobbyist','محترف':'professional'};
@@ -451,10 +468,15 @@ function ShopPage() {
     const aliases: Record<string, string> = { 'مبتدئ': 'beginner', 'هاوٍ': 'hobbyist', 'محترف': 'professional' };
     setQueryText(searchParams.get('q') || '');
     setCategory(searchParams.get('category') || '');
+    setOffersOnly(searchParams.get('collection') === 'offers');
     setLevel(aliases[levelValue] || levelValue);
   }, [search]);
   const params = useMemo<ListProductsParams>(()=>({ q:queryText||undefined, category:category||undefined, level:level||undefined, minPrice:minPrice?Number(minPrice):undefined, maxPrice:maxPrice?Number(maxPrice):undefined, sort:sort as ListProductsParams['sort'] }),[queryText,category,level,minPrice,maxPrice,sort]);
   const result = useListProducts(params,{query:{queryKey:getListProductsQueryKey(params)}});
+  const visibleProducts = useMemo(() => {
+    const products = result.data ?? [];
+    return offersOnly ? products.filter(isOffer) : products;
+  }, [offersOnly, result.data]);
   const storefront = useGetStorefront({query:{queryKey:getGetStorefrontQueryKey()}});
   const clear = () => {setQueryText('');setCategory('');setLevel('');setMinPrice('');setMaxPrice('');setSort('featured');};
   const filters = <div className="space-y-6">
@@ -465,10 +487,10 @@ function ShopPage() {
     <button onClick={clear} className="w-full rounded-full border border-[#52765B] py-2.5 text-sm text-[#52765B]">مسح التصفية</button>
   </div>;
   return <><Header/><main className="page-wrap min-h-[60vh] py-10 md:py-16">
-    <div className="mb-10 border-b border-[#ded7c3] pb-8"><p className="eyebrow mb-3 text-[#E68A6B]">كل ما تحتاجه لتنمو</p><h1 className="serif text-4xl text-[#314b39] md:text-6xl">متجر غراس</h1><p className="mt-3 text-sm text-[#777a64]">اختيارات مدروسة لكل حديقة، مهما كان حجمها.</p></div>
-    <div className="flex items-center justify-between gap-3 border-b border-[#ded7c3] pb-5"><span className="text-sm text-[#777a64]">{result.data?.length ?? '—'} منتج</span><div className="flex items-center gap-2"><button onClick={()=>setMobileFilters(!mobileFilters)} className="flex items-center gap-2 rounded-full border border-[#dcd5c3] px-4 py-2 text-sm lg:hidden"><SlidersHorizontal size={15}/> تصفية</button><label className="flex items-center gap-2 text-xs text-[#777a64]">ترتيب<select value={sort} onChange={e=>setSort(e.target.value)} className="rounded-full border border-[#dcd5c3] bg-transparent px-3 py-2 text-sm text-[#344a39]"><option value="featured">مميز</option><option value="price-asc">السعر: الأقل</option><option value="price-desc">السعر: الأعلى</option><option value="rating">الأعلى تقييماً</option></select></label></div></div>
+    <div className="mb-10 border-b border-[#ded7c3] pb-8"><p className="eyebrow mb-3 text-[#E68A6B]">كل ما تحتاجه لتنمو</p><h1 className="serif text-4xl text-[#314b39] md:text-6xl">{offersOnly?'هدايا وعروض':'متجر غراس'}</h1><p className="mt-3 text-sm text-[#777a64]">{offersOnly?'منتجات مختارة عليها عروض مميزة.':'اختيارات مدروسة لكل حديقة، مهما كان حجمها.'}</p></div>
+    <div className="flex items-center justify-between gap-3 border-b border-[#ded7c3] pb-5"><span className="text-sm text-[#777a64]">{result.isLoading?'—':visibleProducts.length} منتج</span><div className="flex items-center gap-2"><button onClick={()=>setMobileFilters(!mobileFilters)} className="flex items-center gap-2 rounded-full border border-[#dcd5c3] px-4 py-2 text-sm lg:hidden"><SlidersHorizontal size={15}/> تصفية</button><label className="flex items-center gap-2 text-xs text-[#777a64]">ترتيب<select value={sort} onChange={e=>setSort(e.target.value)} className="rounded-full border border-[#dcd5c3] bg-transparent px-3 py-2 text-sm text-[#344a39]"><option value="featured">مميز</option><option value="price-asc">السعر: الأقل</option><option value="price-desc">السعر: الأعلى</option><option value="rating">الأعلى تقييماً</option></select></label></div></div>
     {mobileFilters&&<div className="my-5 rounded-2xl border border-[#ded7c3] p-5 lg:hidden">{filters}</div>}
-    <div className="grid gap-9 pt-7 lg:grid-cols-[220px_1fr]"><aside className="hidden lg:block">{filters}</aside><div>{result.isLoading?<LoadingProducts/>:result.isError?<ErrorPanel retry={()=>result.refetch()}/>:result.data?.length?<div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3">{result.data.map(p=><ProductCard key={p.id} product={p}/>)}</div>:<div className="rounded-3xl bg-[#eee8d7] px-6 py-16 text-center"><Sprout className="mx-auto mb-3 text-[#52765B]"/><h3 className="text-lg font-semibold">لم نجد ما تبحث عنه</h3><p className="mt-2 text-sm text-[#777a64]">جرّب تغيير كلمات البحث أو مسح خيارات التصفية.</p><button onClick={clear} className="mt-5 rounded-full bg-[#52765B] px-5 py-2.5 text-sm text-white">مسح التصفية</button></div>}</div></div>
+     <div className="grid gap-9 pt-7 lg:grid-cols-[220px_1fr]"><aside className="hidden lg:block">{filters}</aside><div>{result.isLoading?<LoadingProducts/>:result.isError?<ErrorPanel retry={()=>result.refetch()}/>:visibleProducts.length?<div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3">{visibleProducts.map(p=><ProductCard key={p.id} product={p}/>)}</div>:<div className="rounded-3xl bg-[#eee8d7] px-6 py-16 text-center"><Sprout className="mx-auto mb-3 text-[#52765B]"/><h3 className="text-lg font-semibold">لم نجد ما تبحث عنه</h3><p className="mt-2 text-sm text-[#777a64]">جرّب تغيير كلمات البحث أو مسح خيارات التصفية.</p><button onClick={clear} className="mt-5 rounded-full bg-[#52765B] px-5 py-2.5 text-sm text-white">مسح التصفية</button></div>}</div></div>
   </main><Footer/></>;
 }
 
