@@ -271,20 +271,73 @@ function HomePage() {
   const storefront = query.data;
   const essentialCategoryIds = ['plants', 'seeds', 'soil', 'pots'];
   const essentialCategories = storefront?.categories.filter((category) => essentialCategoryIds.includes(category.id)) ?? [];
+  const [activeHeroSlide, setActiveHeroSlide] = useState(0);
+  const heroTouchStartX = useRef<number | null>(null);
+  const showHeroSlide = (index: number) => setActiveHeroSlide((index + 2) % 2);
+  const finishHeroSwipe = (endX: number) => {
+    if (heroTouchStartX.current === null) return;
+    const swipeDistance = endX - heroTouchStartX.current;
+    if (Math.abs(swipeDistance) > 45) showHeroSlide(activeHeroSlide === 0 ? 1 : 0);
+    heroTouchStartX.current = null;
+  };
   return <><Header/>
     <main>
-      <section className="page-wrap relative mt-5 overflow-hidden rounded-[2rem] bg-[#dfe3c8]">
-        <img src="/garden-hero.jpg" alt="حديقة منزلية مضاءة بالشمس" className="absolute inset-0 h-full w-full object-cover"/>
-        <div className="absolute inset-0 bg-gradient-to-l from-[#f2eedf]/95 via-[#f2eedf]/75 to-transparent"/>
-        <div className="relative flex min-h-[490px] items-center px-7 py-14 md:min-h-[590px] md:px-16">
-          <div className="max-w-[510px] fade-up">
-            <p className="eyebrow mb-5 text-[#E68A6B]">من شرفة صغيرة تبدأ الحكاية</p>
-            <h1 className="serif text-[46px] font-medium leading-[1.2] text-[#314b39] md:text-[68px]">ازرع شيئاً<br/>يُشبهك.</h1>
-            <p className="mt-5 max-w-md text-base leading-8 text-[#455849] md:text-lg">كل ما تحتاجه لتمنح نباتاتك بداية طيبة — من أول بذرة وحتى أول ثمرة.</p>
-            <div className="mt-8 flex flex-wrap gap-3"><Link href="/shop" className="flex items-center gap-3 rounded-full bg-[#52765B] px-7 py-3.5 text-sm text-[#F6F0DC] no-underline transition hover:bg-[#405e48]">ابدأ جولتك <ArrowLeft size={16}/></Link><a href="#categories" className="rounded-full border border-[#52765B]/40 px-7 py-3.5 text-sm text-[#405e48] no-underline">اكتشف الأقسام</a></div>
-            <div className="mt-10 flex items-center gap-4 text-xs text-[#5e6d58]"><span className="flex items-center gap-1.5"><Truck size={16}/> توصيل داخل الكويت</span><i className="h-1 w-1 rounded-full bg-[#E68A6B]"/><span>اختيارات تنمو معك</span></div>
+      <section
+        aria-label="اكتشف متجر غراس"
+        aria-roledescription="عارض شرائح"
+        className="page-wrap relative mt-5 min-h-[550px] overflow-hidden rounded-[2rem] bg-[#52765B] md:min-h-[590px]"
+        onTouchStart={(event) => { heroTouchStartX.current = event.changedTouches[0]?.clientX ?? null; }}
+        onTouchEnd={(event) => { const endX = event.changedTouches[0]?.clientX; if (endX !== undefined) finishHeroSwipe(endX); }}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            showHeroSlide(activeHeroSlide === 0 ? 1 : 0);
+          }
+        }}
+        data-testid="carousel-home-hero"
+      >
+        <div aria-hidden={activeHeroSlide !== 0} inert={activeHeroSlide !== 0} className={`absolute inset-0 transition-[opacity,transform] duration-700 ease-in-out motion-reduce:transition-none ${activeHeroSlide === 0 ? 'translate-x-0 scale-100 opacity-100' : 'pointer-events-none translate-x-3 scale-[1.02] opacity-0'}`}>
+          <video
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="metadata"
+            aria-label="فيديو فتح صندوق غراس ومنتجات البستنة"
+            className="absolute inset-0 h-full w-full object-cover"
+            data-testid="video-hero-unboxing"
+          >
+            <source src="/ghiras-unboxing.mp4" type="video/mp4"/>
+          </video>
+          <div className="absolute inset-0 bg-gradient-to-l from-black/75 via-black/45 to-black/10"/>
+          <div className="relative flex min-h-[550px] items-center px-6 py-14 md:min-h-[590px] md:px-16">
+            <div className="max-w-[560px] text-white">
+              <span className="mb-5 inline-flex rounded-full bg-[#E68A6B] px-4 py-2 text-xs font-semibold text-[#263d2e]">خصم 30% على أول طلب</span>
+              <p className="eyebrow mb-4 text-[#D5DF79]">من أول خطوة تبدأ الحكاية</p>
+              <h1 className="serif text-[42px] font-medium leading-[1.25] md:text-[64px]">كل ما تحتاجه<br className="hidden sm:block"/> لتبدأ زراعتك</h1>
+              <p className="mt-5 max-w-lg text-sm leading-8 text-white/90 md:text-lg">من البذرة الأولى إلى أدوات العناية اليومية، اجمع مستلزمات رحلتك الزراعية في مكان واحد.</p>
+              <Link href="/shop" className="mt-8 inline-flex items-center gap-3 rounded-full bg-[#52765B] px-7 py-3.5 text-sm font-semibold text-white no-underline transition-colors hover:bg-[#405e48]" data-testid="link-hero-shop-now">تسوّق الآن <ArrowLeft size={16}/></Link>
+            </div>
           </div>
-          <div className="absolute bottom-7 left-8 hidden text-left text-xs leading-6 text-[#415545] md:block"><span className="serif block text-2xl">01 / 04</span>لحظة هدوء<br/>في حديقتك</div>
+        </div>
+        <div aria-hidden={activeHeroSlide !== 1} inert={activeHeroSlide !== 1} className={`absolute inset-0 transition-[opacity,transform] duration-700 ease-in-out motion-reduce:transition-none ${activeHeroSlide === 1 ? 'translate-x-0 scale-100 opacity-100' : 'pointer-events-none translate-x-3 scale-[1.02] opacity-0'}`}>
+          <img src="/hero-products.webp" alt="أدوات ومنتجات غراس للعناية بالنباتات" className="absolute inset-0 h-full w-full object-cover" data-testid="img-hero-products"/>
+          <div className="absolute inset-0 bg-gradient-to-t from-[#263d2e]/75 via-[#263d2e]/15 to-transparent"/>
+          <div className="relative flex min-h-[550px] items-end px-6 pb-24 pt-14 md:min-h-[590px] md:px-16 md:pb-28">
+            <div className="max-w-[520px] text-white">
+              <p className="eyebrow mb-4 text-[#D5DF79]">اختيارات تنمو معك</p>
+              <h2 className="serif text-4xl font-medium leading-tight md:text-6xl">كل مساحة تستحق خضرتها.</h2>
+              <p className="mt-4 max-w-lg text-sm leading-7 text-white/90 md:text-base">اكتشف منتجات مختارة لتجعل العناية بنباتاتك أسهل وأجمل.</p>
+              <Link href="/shop" className="mt-7 inline-flex items-center gap-3 rounded-full bg-[#52765B] px-7 py-3.5 text-sm font-semibold text-white no-underline transition-colors hover:bg-[#405e48]" data-testid="link-hero-discover-products">اكتشف المنتجات <ArrowLeft size={16}/></Link>
+            </div>
+          </div>
+        </div>
+        <div className="absolute bottom-4 left-4 z-10 flex items-center gap-2 md:bottom-7 md:left-8">
+          <button type="button" onClick={() => showHeroSlide(activeHeroSlide === 0 ? 1 : 0)} aria-label="الشريحة السابقة" className="grid h-10 w-10 place-items-center rounded-full border border-white/40 bg-black/20 text-white backdrop-blur-sm transition hover:bg-white/20" data-testid="button-hero-previous"><ChevronLeft size={19}/></button>
+          <button type="button" onClick={() => showHeroSlide(activeHeroSlide === 0 ? 1 : 0)} aria-label="الشريحة التالية" className="grid h-10 w-10 place-items-center rounded-full border border-white/40 bg-black/20 text-white backdrop-blur-sm transition hover:bg-white/20" data-testid="button-hero-next"><ChevronRight size={19}/></button>
+          <div className="mr-2 flex items-center gap-2" aria-label={`الشريحة ${activeHeroSlide + 1} من 2`}>
+            {[0, 1].map((slide) => <button key={slide} type="button" onClick={() => showHeroSlide(slide)} aria-label={`انتقل إلى الشريحة ${slide + 1}`} aria-current={activeHeroSlide === slide ? 'true' : undefined} className={`h-2.5 rounded-full transition-all ${activeHeroSlide === slide ? 'w-7 bg-[#D5DF79]' : 'w-2.5 bg-white/70 hover:bg-white'}`} data-testid={`button-hero-slide-${slide + 1}`}/>)}
+          </div>
         </div>
       </section>
       <section id="categories" className="mt-12 bg-[#314b39] py-16 md:mt-16 md:py-24">
