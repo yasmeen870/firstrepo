@@ -272,7 +272,7 @@ export const products: Product[] = [
 ];
 
 const categoryInfo = [
-  { id: "plants", name: "نباتات وشتلات", image: products[0].image },
+  { id: "plants", name: "نباتات وشتلات", image: "/plants-category.jpg" },
   { id: "seeds", name: "بذور", image: products[2].image },
   { id: "soil", name: "التربة والأسمدة", image: products[4].image },
   { id: "pots", name: "الأصص", image: products[6].image },
