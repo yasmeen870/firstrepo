@@ -194,6 +194,8 @@ function Header() {
     ['التربة والأسمدة', 'soil'],
     ['الأصص', 'pots'],
     ['أدوات الزراعة', 'tools'],
+    ['هدايا نباتية', 'gifts'],
+    ['مجموعات زراعة', 'kits'],
     ['هدايا وعروض', 'offers'],
   ];
   const storeCategoryHref = (category: string) => category === 'offers' ? '/shop?collection=offers' : `/shop?category=${category}`;
@@ -282,7 +284,7 @@ function Header() {
             <button type="submit" className="shrink-0 rounded-xl bg-[#52765B] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#405e48]">بحث</button>
           </form>
         </div>}
-        {mobileNav && <nav aria-label="التنقل على الهاتف" className="mt-2 rounded-[1.75rem] bg-white p-2 shadow-[0_12px_34px_rgba(49,75,57,0.12)] ring-1 ring-[#52765B]/10 md:hidden">
+        {mobileNav && <nav aria-label="التنقل على الهاتف" className="mt-2 max-h-[calc(100vh-7rem)] overflow-y-auto rounded-[1.75rem] bg-white p-2 shadow-[0_12px_34px_rgba(49,75,57,0.12)] ring-1 ring-[#52765B]/10 md:hidden">
           {links.map(([label, href]) => label === 'المتجر' ? <div key={href} className="mb-1">
             <button type="button" aria-expanded={mobileStoreOpen} aria-controls="mobile-store-categories" aria-current={isActive('/shop') ? 'page' : undefined}
               onClick={() => setMobileStoreOpen((open) => !open)}
@@ -324,17 +326,20 @@ function ProductCard({ product }: { product: Product }) {
   const { add, wish, toggleWish, setCartOpen } = useShopState();
   const saved = wish.includes(product.id);
   const offer = isOffer(product);
+  const discountPercent = product.oldPrice && product.oldPrice > product.price
+    ? Math.round((1 - product.price / product.oldPrice) * 100)
+    : null;
   return <article className="product-card group min-w-0">
     <div className="relative overflow-hidden rounded-[1.35rem] bg-[#ebe4d0]">
       <Link href={`/product/${product.id}`} className="block aspect-[4/4.5] overflow-hidden">
         <img src={product.image} alt={product.name} loading="lazy" className="product-image h-full w-full object-cover"/>
       </Link>
-      {product.tag && <span className={`absolute right-3 top-3 rounded-full px-3 py-1 text-[10px] font-semibold ${offer ? 'bg-[#E68A6B] text-[#1d3025]' : 'bg-[#F2B84B] text-[#3e4c36]'}`}>{product.tag}</span>}
+      {(discountPercent || product.tag) && <span className={`absolute right-3 top-3 rounded-full px-3 py-1 text-[10px] font-semibold ${offer ? 'bg-[#E68A6B] text-[#1d3025]' : 'bg-[#F2B84B] text-[#3e4c36]'}`}>{discountPercent ? `خصم ${discountPercent}%` : product.tag}</span>}
       <button onClick={()=>toggleWish(product.id)} aria-label={saved?'إزالة من المفضلة':'أضف للمفضلة'} className={`absolute left-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#F6F0DC]/90 transition ${saved?'text-[#E68A6B]':'text-[#52765B]'}`}><Heart size={17} fill={saved?'currentColor':'none'}/></button>
     </div>
     <Link href={`/product/${product.id}`} className="mt-3 block text-[11px] text-[#777a64] no-underline">{product.categoryName}</Link>
     <Link href={`/product/${product.id}`} className="mt-1 block text-base font-semibold text-[#344a39] no-underline">{product.name}</Link>
-    <div className="mt-2 flex items-center justify-between"><span className="font-semibold text-[#52765B]">{money(product.price)}</span><span className="text-xs text-[#99927c]">{product.stock > 0 ? 'متوفر' : 'غير متوفر'}</span></div>
+    <div className="mt-2 flex items-center justify-between gap-2"><span className="flex flex-wrap items-baseline gap-x-2"><span className="font-semibold text-[#52765B]">{money(product.price)}</span>{product.oldPrice && <del className="text-xs text-[#99927c]">{money(product.oldPrice)}</del>}</span><span className="shrink-0 text-xs text-[#99927c]">{product.stock > 0 ? 'متوفر' : 'غير متوفر'}</span></div>
     <button type="button" disabled={product.stock <= 0} onClick={() => { add(product); setCartOpen(true); }}
       className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-[#52765B] px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-[#405e48] disabled:cursor-not-allowed disabled:bg-[#9aa69a]">
       <ShoppingBag size={16}/>{product.stock > 0 ? 'أضف للسلة' : 'نفد المخزون'}
@@ -556,12 +561,13 @@ function ProductPage() {
   if(isError||!product) return <><Header/><main className="page-wrap py-20"><ErrorPanel retry={()=>refetch()}/></main><Footer/></>;
   const gallery=product.images?.length?product.images:[product.image];
   const levelName=({beginner:'مبتدئ',hobbyist:'هاوٍ',professional:'محترف'} as Record<string,string>)[product.level]||product.level;
+  const discountPercent=product.oldPrice&&product.oldPrice>product.price?Math.round((1-product.price/product.oldPrice)*100):null;
   return <><Header/><main className="page-wrap py-8 md:py-14">
     <div className="mb-8 flex flex-wrap items-center gap-3"><Link href="/shop" className="inline-flex items-center gap-2 rounded-full border border-[#52765B]/25 bg-white px-4 py-2.5 text-sm text-[#52765B] no-underline transition-colors hover:bg-[#D5DF79]/45"><ArrowLeft size={16}/> العودة إلى المتجر</Link><span className="text-xs text-[#777a64]">{product.categoryName}</span></div>
     <div className="grid gap-9 md:grid-cols-[1.05fr_.95fr] md:gap-16">
       <div><div className="relative overflow-hidden rounded-[2rem] bg-[#e9e2d1]"><img src={gallery[imageIndex]} alt={product.name} className="aspect-square w-full object-cover"/>{gallery.length>1&&<div className="absolute bottom-4 left-4 flex gap-2"><button onClick={()=>setImageIndex(i=>(i-1+gallery.length)%gallery.length)} aria-label="الصورة السابقة" className="grid h-10 w-10 place-items-center rounded-full bg-[#F6F0DC]/90"><ChevronLeft size={19}/></button><button onClick={()=>setImageIndex(i=>(i+1)%gallery.length)} aria-label="الصورة التالية" className="grid h-10 w-10 place-items-center rounded-full bg-[#F6F0DC]/90"><ChevronRight size={19}/></button></div>}</div>{gallery.length>1&&<div className="mt-3 flex gap-3">{gallery.map((img,i)=><button key={img+i} onClick={()=>setImageIndex(i)} className={`h-16 w-16 overflow-hidden rounded-xl border-2 ${i===imageIndex?'border-[#52765B]':'border-transparent'}`}><img src={img} alt="" className="h-full w-full object-cover"/></button>)}</div>}</div>
       <div className="py-1 md:py-6"><p className="eyebrow text-[#E68A6B]">{product.categoryName}</p><h1 className="serif mt-3 text-4xl leading-tight text-[#314b39] md:text-5xl">{product.name}</h1><div className="mt-4 flex items-center gap-3 text-sm text-[#777a64]"><span className="h-1 w-1 rounded-full bg-[#E68A6B]"/><span>{levelName}</span></div>
-        <div className="mt-7 flex items-center gap-3"><span className="text-2xl font-semibold text-[#52765B]">{money(product.price)}</span>{product.oldPrice&&<del className="text-sm text-[#9c9886]">{money(product.oldPrice)}</del>}</div>
+         <div className="mt-7 flex flex-wrap items-center gap-3"><span className="text-2xl font-semibold text-[#52765B]">{money(product.price)}</span>{product.oldPrice&&<del className="text-sm text-[#9c9886]">{money(product.oldPrice)}</del>}{discountPercent&&<span className="rounded-full bg-[#E68A6B] px-3 py-1 text-xs font-semibold text-[#314b39]">خصم {discountPercent}%</span>}</div>
         <p className="mt-6 border-y border-[#ded7c3] py-6 text-base leading-8 text-[#68705b]">{product.description}</p>
         <div className="mt-5 flex items-center gap-2 text-sm"><span className={`h-2 w-2 rounded-full ${product.stock>0?'bg-[#52765B]':'bg-[#E68A6B]'}`}/>{product.stock>0?`متوفر — ${product.stock} قطع`:'غير متوفر حالياً'}</div>
         <div className="mt-7 flex gap-3"><button disabled={product.stock<=0} onClick={()=>{add(product);setCartOpen(true);}} className="flex flex-1 items-center justify-center gap-3 rounded-full bg-[#52765B] px-6 py-4 text-sm font-semibold text-white transition-colors hover:bg-[#405e48] disabled:cursor-not-allowed disabled:bg-[#9aa69a]"><ShoppingBag size={18}/> {product.stock>0?'أضف للسلة':'نفد المخزون'}</button><button onClick={()=>toggleWish(product.id)} aria-label="أضف للمفضلة" className={`grid h-14 w-14 place-items-center rounded-full border border-[#d7d0bc] ${wish.includes(product.id)?'text-[#E68A6B]':'text-[#52765B]'}`}><Heart fill={wish.includes(product.id)?'currentColor':'none'}/></button></div>
