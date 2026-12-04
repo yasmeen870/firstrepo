@@ -325,7 +325,6 @@ function HomePage() {
             <source src="/ghiras-unboxing.mp4" type="video/mp4"/>
           </video>
           <div className="absolute inset-0 bg-gradient-to-l from-black/75 via-black/45 to-black/10"/>
-          <img src="/hero-botanical-line.png" alt="" aria-hidden="true" className="pointer-events-none absolute left-[-1.25rem] top-1/2 z-[2] h-[72%] w-auto -translate-y-1/2 opacity-[0.08] sm:left-0 sm:opacity-[0.12] md:left-8 md:h-[82%] md:opacity-[0.16]"/>
           <div className="relative z-10 flex min-h-[550px] items-center px-6 py-14 md:min-h-[590px] md:px-16">
             <div className="max-w-[560px] text-white">
               <span className="mb-5 inline-flex rounded-full bg-[#E68A6B] px-4 py-2 text-xs font-semibold text-[#263d2e]">خصم 30% على أول طلب</span>
@@ -356,7 +355,14 @@ function HomePage() {
         </div>
       </section>
       <section id="categories" className="relative isolate mt-12 overflow-hidden bg-[#314b39] py-16 md:mt-16 md:py-24">
-        <img src="/hero-botanical-line.png" alt="" aria-hidden="true" className="pointer-events-none absolute -left-8 top-2 z-0 h-[230px] w-auto brightness-0 invert opacity-[0.1] md:left-16 md:top-4 md:h-[360px] md:opacity-[0.12]"/>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[230px] overflow-hidden md:h-[300px]">
+          <svg viewBox="0 0 1320 300" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
+            <path d="M-20 225 C170 120 300 280 470 190 S760 95 920 205 S1150 280 1340 135" fill="none" stroke="#D5DF79" strokeOpacity="0.12" strokeWidth="2"/>
+          </svg>
+          <img src="/hero-botanical-line.png" alt="" className="absolute bottom-[-28px] left-[3%] h-[175px] w-auto brightness-0 invert opacity-[0.07] md:h-[255px] md:opacity-[0.09]"/>
+          <img src="/hero-botanical-line.png" alt="" className="absolute bottom-[-40px] left-[38%] h-[155px] w-auto -rotate-12 brightness-0 invert opacity-[0.06] md:h-[220px] md:opacity-[0.08]"/>
+          <img src="/hero-botanical-line.png" alt="" className="absolute bottom-[-32px] right-[4%] h-[170px] w-auto rotate-12 brightness-0 invert opacity-[0.07] md:h-[245px] md:opacity-[0.09]"/>
+        </div>
         <div className="page-wrap relative z-10">
           <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 md:mb-10">
             <div><p className="eyebrow mb-2 text-[#E68A6B]">مساحة لكل شغف</p><h2 className="serif text-3xl font-medium text-[#FCFBF7] md:text-[40px]">تسوّق حسب احتياجك</h2></div>
