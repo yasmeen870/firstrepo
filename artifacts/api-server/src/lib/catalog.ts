@@ -274,7 +274,7 @@ export const products: Product[] = [
 const categoryInfo = [
   { id: "plants", name: "نباتات وشتلات", image: "/plants-category.jpg" },
   { id: "seeds", name: "بذور", image: products[2].image },
-  { id: "soil", name: "التربة والأسمدة", image: products[4].image },
+  { id: "soil", name: "التربة والأسمدة", image: "/soil-category.webp" },
   { id: "pots", name: "الأصص", image: "/pots-category.jpg" },
   { id: "tools", name: "أدوات الزراعة", image: products[8].image },
   { id: "irrigation", name: "معدات الري", image: products[10].image },
