@@ -273,7 +273,21 @@ function HomePage() {
   const essentialCategories = storefront?.categories.filter((category) => essentialCategoryIds.includes(category.id)) ?? [];
   const [activeHeroSlide, setActiveHeroSlide] = useState(0);
   const heroTouchStartX = useRef<number | null>(null);
+  const heroVideoRef = useRef<HTMLVideoElement | null>(null);
+  const heroVideoHasStarted = useRef(false);
   const showHeroSlide = (index: number) => setActiveHeroSlide((index + 2) % 2);
+  useEffect(() => {
+    const video = heroVideoRef.current;
+    if (!video) return;
+    if (activeHeroSlide === 0) {
+      if (!heroVideoHasStarted.current) return;
+      video.currentTime = 0;
+      void video.play().catch((error: unknown) => console.warn('تعذر تشغيل فيديو الواجهة تلقائياً', error));
+    } else {
+      heroVideoHasStarted.current = true;
+      video.pause();
+    }
+  }, [activeHeroSlide]);
   const finishHeroSwipe = (endX: number) => {
     if (heroTouchStartX.current === null) return;
     const swipeDistance = endX - heroTouchStartX.current;
@@ -298,11 +312,12 @@ function HomePage() {
       >
         <div aria-hidden={activeHeroSlide !== 0} inert={activeHeroSlide !== 0} className={`absolute inset-0 transition-[opacity,transform] duration-700 ease-in-out motion-reduce:transition-none ${activeHeroSlide === 0 ? 'translate-x-0 scale-100 opacity-100' : 'pointer-events-none translate-x-3 scale-[1.02] opacity-0'}`}>
           <video
+            ref={heroVideoRef}
             autoPlay
             muted
-            loop
             playsInline
             preload="metadata"
+            onEnded={() => showHeroSlide(1)}
             aria-label="فيديو فتح صندوق غراس ومنتجات البستنة"
             className="absolute inset-0 h-full w-full object-cover"
             data-testid="video-hero-unboxing"
@@ -313,9 +328,8 @@ function HomePage() {
           <div className="relative flex min-h-[550px] items-center px-6 py-14 md:min-h-[590px] md:px-16">
             <div className="max-w-[560px] text-white">
               <span className="mb-5 inline-flex rounded-full bg-[#E68A6B] px-4 py-2 text-xs font-semibold text-[#263d2e]">خصم 30% على أول طلب</span>
-              <p className="eyebrow mb-4 text-[#D5DF79]">من أول خطوة تبدأ الحكاية</p>
-              <h1 className="serif text-[42px] font-medium leading-[1.25] md:text-[64px]">كل ما تحتاجه<br className="hidden sm:block"/> لتبدأ زراعتك</h1>
-              <p className="mt-5 max-w-lg text-sm leading-8 text-white/90 md:text-lg">من البذرة الأولى إلى أدوات العناية اليومية، اجمع مستلزمات رحلتك الزراعية في مكان واحد.</p>
+              <h1 className="serif mt-1 text-[42px] font-medium leading-[1.25] md:text-[64px]">من البذرة إلى نبتة</h1>
+              <p className="mt-4 max-w-lg text-sm leading-8 text-white/90 md:text-base">كل ما تحتاجه لتبدأ زراعتك</p>
               <Link href="/shop" className="mt-8 inline-flex items-center gap-3 rounded-full bg-[#52765B] px-7 py-3.5 text-sm font-semibold text-white no-underline transition-colors hover:bg-[#405e48]" data-testid="link-hero-shop-now">تسوّق الآن <ArrowLeft size={16}/></Link>
             </div>
           </div>
