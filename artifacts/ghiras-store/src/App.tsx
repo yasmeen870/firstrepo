@@ -181,7 +181,7 @@ function Header() {
       <div className="mx-auto max-w-[1180px]">
         <nav aria-label="التنقل الرئيسي" className="flex min-h-[68px] items-center justify-between gap-2 rounded-full bg-white px-4 py-2 shadow-[0_12px_34px_rgba(49,75,57,0.12)] ring-1 ring-[#52765B]/10 md:min-h-[76px] md:px-7">
         <Link href="/" className="flex shrink-0 items-center gap-2 text-[#52765B] no-underline">
-          <img src="/ghiras-logo.webp" alt="غراس" className="h-[48px] w-auto object-contain sm:h-[54px] md:h-[58px]" data-testid="img-header-logo"/>
+          <img src="/ghiras-logo.webp" alt="غراس" className="h-[40px] w-auto object-contain sm:h-[44px] md:h-[48px]" data-testid="img-header-logo"/>
           <span className="hidden border-r border-[#d7dfd3] pr-2 text-[10px] leading-4 text-[#777a64] sm:block">مساحة تنمو<br/>معك</span>
         </Link>
         <div className="hidden items-center gap-1 md:flex">
