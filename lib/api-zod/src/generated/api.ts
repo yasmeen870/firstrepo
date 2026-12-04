@@ -143,6 +143,7 @@ export const ListOrdersResponseItem = zod.object({
   "unitPrice": zod.number()
 })),
   "total": zod.number(),
+  "confirmationEmailStatus": zod.enum(['sent', 'failed']).optional(),
   "createdAt": zod.coerce.date()
 })
 export const ListOrdersResponse = zod.array(ListOrdersResponseItem)
@@ -205,6 +206,7 @@ export const CreateOrderResponse = zod.object({
   "unitPrice": zod.number()
 })),
   "total": zod.number(),
+  "confirmationEmailStatus": zod.enum(['sent', 'failed']).optional(),
   "createdAt": zod.coerce.date()
 })
 
@@ -234,6 +236,7 @@ export const GetOrderResponse = zod.object({
   "unitPrice": zod.number()
 })),
   "total": zod.number(),
+  "confirmationEmailStatus": zod.enum(['sent', 'failed']).optional(),
   "createdAt": zod.coerce.date()
 })
 

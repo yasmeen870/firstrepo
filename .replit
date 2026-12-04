@@ -18,3 +18,9 @@ expertMode = true
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 20000
+
+[userenv]
+
+[userenv.shared]
+RESEND_FROM_EMAIL = "orders@gheras.com"
+GHIRAS_ORDER_NOTIFICATION_EMAIL = "jasmeenkh870@gmail.com"

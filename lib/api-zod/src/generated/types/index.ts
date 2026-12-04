@@ -11,6 +11,7 @@ export * from './healthStatus';
 export * from './listProductsParams';
 export * from './listProductsSort';
 export * from './order';
+export * from './orderConfirmationEmailStatus';
 export * from './orderInput';
 export * from './orderInputPaymentMethod';
 export * from './orderItem';

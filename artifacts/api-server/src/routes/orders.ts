@@ -10,6 +10,12 @@ import {
 } from "@workspace/api-zod";
 import { db, ordersTable, type StoredOrderItem } from "@workspace/db";
 import { products } from "../lib/catalog";
+import {
+  buildCustomerOrderEmail,
+  buildStoreOrderEmail,
+  sendOrderEmail,
+  type OrderEmailData,
+} from "../lib/order-emails";
 
 const router: IRouter = Router();
 
@@ -83,7 +89,41 @@ router.post("/orders", async (req, res): Promise<void> => {
     .returning();
 
   req.log.info({ orderId: order.id, itemCount: orderItems.length }, "Order placed");
-  res.status(201).json(CreateOrderResponse.parse(toOrderResponse(order)));
+  const emailOrder: OrderEmailData = {
+    ...toOrderResponse(order),
+    items: orderItems,
+  };
+  const senderEmail = process.env.RESEND_FROM_EMAIL?.trim();
+  const storeEmail = process.env.GHIRAS_ORDER_NOTIFICATION_EMAIL?.trim();
+  const attemptEmail = async (
+    recipient: string | undefined,
+    message: ReturnType<typeof buildCustomerOrderEmail>,
+    emailType: "customer" | "store",
+  ) => {
+    if (!senderEmail || !recipient) {
+      req.log.warn({ orderId: order.id, emailType }, "Order email skipped because its address is not configured");
+      return false;
+    }
+    try {
+      await sendOrderEmail(message, recipient, senderEmail);
+      return true;
+    } catch {
+      req.log.warn({ orderId: order.id, emailType }, "Order email delivery failed");
+      return false;
+    }
+  };
+  const [confirmationEmailSent, storeNotificationSent] = await Promise.all([
+    attemptEmail(parsed.data.email, buildCustomerOrderEmail(emailOrder), "customer"),
+    attemptEmail(storeEmail, buildStoreOrderEmail(emailOrder), "store"),
+  ]);
+  req.log.info(
+    { orderId: order.id, confirmationEmailSent, storeNotificationSent },
+    "Order email delivery processed",
+  );
+  res.status(201).json(CreateOrderResponse.parse({
+    ...toOrderResponse(order),
+    confirmationEmailStatus: confirmationEmailSent ? "sent" : "failed",
+  }));
 });
 
 router.get("/orders", async (req, res): Promise<void> => {

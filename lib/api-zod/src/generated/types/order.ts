@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { OrderConfirmationEmailStatus } from './orderConfirmationEmailStatus';
 import type { OrderItem } from './orderItem';
 
 export interface Order {
@@ -20,5 +21,6 @@ export interface Order {
   status: string;
   items: OrderItem[];
   total: number;
+  confirmationEmailStatus?: OrderConfirmationEmailStatus;
   createdAt: Date;
 }

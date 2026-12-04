@@ -262,6 +262,9 @@ components:
           items:
             $ref: "#/components/schemas/OrderItem"
         total: { type: number }
+        confirmationEmailStatus:
+          type: string
+          enum: [sent, failed]
         createdAt: { type: string, format: date-time }
       required: [id, customerName, email, phone, city, address, notes, paymentMethod, status, items, total, createdAt]
 

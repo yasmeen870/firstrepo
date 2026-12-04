@@ -99,6 +99,14 @@ export interface OrderItem {
   unitPrice: number;
 }
 
+export type OrderConfirmationEmailStatus = typeof OrderConfirmationEmailStatus[keyof typeof OrderConfirmationEmailStatus];
+
+
+export const OrderConfirmationEmailStatus = {
+  sent: 'sent',
+  failed: 'failed',
+} as const;
+
 export interface Order {
   id: number;
   customerName: string;
@@ -112,6 +120,7 @@ export interface Order {
   status: string;
   items: OrderItem[];
   total: number;
+  confirmationEmailStatus?: OrderConfirmationEmailStatus;
   createdAt: string;
 }
 
