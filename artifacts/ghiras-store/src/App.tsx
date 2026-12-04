@@ -354,7 +354,13 @@ function HomePage() {
           </div>
         </div>
       </section>
-      <section id="categories" className="relative isolate mt-12 overflow-hidden bg-[#314b39] py-16 md:mt-16 md:py-24">
+      <section className="page-wrap mt-8 mb-12 md:mt-10 md:mb-16">
+        <div className="flex flex-col gap-4 rounded-[1.6rem] bg-[#D5DF79] p-6 md:flex-row md:items-center md:justify-between md:px-9 md:py-7">
+          <div><p className="eyebrow mb-2 text-[#52765B]">اختر طريقك</p><h2 className="serif text-2xl text-[#314b39]">لكل مستوى، غراس يعرفك.</h2></div>
+          <div className="flex flex-wrap gap-2">{[['بدايتي الأولى','beginner'],['أزرع كهواية','hobbyist'],['أعرف دربي','professional']].map(([label,level])=><Link key={level} href={`/shop?level=${level}`} className="rounded-full border border-[#52765B]/40 bg-[#FCFBF7]/75 px-5 py-2.5 text-sm text-[#405e48] no-underline transition hover:bg-[#FCFBF7]">{label}</Link>)}</div>
+        </div>
+      </section>
+      <section id="categories" className="relative isolate mt-0 overflow-hidden bg-[#314b39] py-16 md:py-24">
         <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[230px] overflow-hidden md:h-[300px]">
           <svg viewBox="0 0 1320 300" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
             <path d="M-20 225 C170 120 300 280 470 190 S760 95 920 205 S1150 280 1340 135" fill="none" stroke="#D5DF79" strokeOpacity="0.12" strokeWidth="2"/>
@@ -371,12 +377,6 @@ function HomePage() {
           {query.isLoading ? <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 xl:gap-5">{[1,2,3,4].map(n=><div key={n} className="aspect-[4/4.5] animate-pulse rounded-[1.5rem] bg-white/10"/>)}</div> :
             query.isError ? <ErrorPanel retry={()=>query.refetch()}/> :
             <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 xl:gap-5">{essentialCategories.map((cat)=><Link key={cat.id} href={`/shop?category=${encodeURIComponent(cat.id)}`} className="group relative block aspect-[4/4.5] overflow-hidden rounded-[1.5rem] bg-[#e4e3c9] no-underline ring-1 ring-white/10 transition hover:ring-[#D5DF79]/70"><img src={cat.image} alt={cat.name} className="h-full w-full object-cover transition duration-700 group-hover:scale-105"/><div className="absolute inset-0 bg-gradient-to-t from-[#263d2e]/80 via-[#263d2e]/5 to-transparent"/><div className="absolute bottom-4 right-4 text-[#fff9e9] md:bottom-5 md:right-5"><span className="mb-1 block text-xs text-[#e8ddb9]">{cat.count} منتج</span><h3 className="text-base font-semibold md:text-xl">{cat.name}</h3></div><ArrowUpLeft className="absolute left-4 top-4 text-white opacity-0 transition group-hover:opacity-100"/></Link>)}</div>}
-        </div>
-      </section>
-      <section className="page-wrap -mt-9 pb-16 md:-mt-14 md:pb-24">
-        <div className="flex flex-col gap-4 rounded-[1.6rem] bg-[#D5DF79] p-6 md:flex-row md:items-center md:justify-between md:px-9 md:py-7">
-          <div><p className="eyebrow mb-2 text-[#52765B]">اختر طريقك</p><h2 className="serif text-2xl text-[#314b39]">لكل مستوى، غراس يعرفك.</h2></div>
-          <div className="flex flex-wrap gap-2">{[['بدايتي الأولى','beginner'],['أزرع كهواية','hobbyist'],['أعرف دربي','professional']].map(([label,level])=><Link key={level} href={`/shop?level=${level}`} className="rounded-full border border-[#52765B]/40 bg-[#FCFBF7]/75 px-5 py-2.5 text-sm text-[#405e48] no-underline transition hover:bg-[#FCFBF7]">{label}</Link>)}</div>
         </div>
       </section>
       <section className="bg-[#f7f5ed] py-16 md:py-20"><div className="page-wrap">
