@@ -8,8 +8,13 @@ import {
   GetOrderResponse,
   ListOrdersResponse,
 } from "@workspace/api-zod";
-import { db, ordersTable, type StoredOrderItem } from "@workspace/db";
-import { products } from "../lib/catalog";
+import {
+  db,
+  ordersTable,
+  usersTable,
+  type StoredOrderItem,
+} from "@workspace/db";
+import { getCatalog } from "../lib/catalog-store";
 import {
   buildCustomerOrderEmail,
   buildStoreOrderEmail,
@@ -34,6 +39,18 @@ router.post("/orders", async (req, res): Promise<void> => {
     return;
   }
 
+  let catalogProducts: Awaited<ReturnType<typeof getCatalog>>["products"];
+  try {
+    ({ products: catalogProducts } = await getCatalog());
+  } catch (error) {
+    req.log.error(
+      { errorName: error instanceof Error ? error.name : "UnknownError" },
+      "Supabase catalog unavailable while placing an order",
+    );
+    res.status(503).json({ error: "المتجر غير متاح مؤقتًا. حاول مرة أخرى." });
+    return;
+  }
+
   const requested = new Map<string, number>();
   for (const item of parsed.data.items) {
     requested.set(
@@ -44,7 +61,7 @@ router.post("/orders", async (req, res): Promise<void> => {
 
   const orderItems: StoredOrderItem[] = [];
   for (const [productId, quantity] of requested) {
-    const product = products.find((item) => item.id === productId);
+    const product = catalogProducts.find((item) => item.id === productId);
     if (!product) {
       res.status(400).json({ error: "أحد المنتجات لم يعد متاحًا." });
       return;
@@ -71,22 +88,47 @@ router.post("/orders", async (req, res): Promise<void> => {
   );
   const userId = getAuth(req).userId ?? null;
 
-  const [order] = await db
-    .insert(ordersTable)
-    .values({
-      userId,
-      customerName: parsed.data.customerName,
-      email: parsed.data.email,
-      phone: parsed.data.phone,
-      city: parsed.data.city,
-      address: parsed.data.address,
-      notes: parsed.data.notes ?? null,
-      paymentMethod: parsed.data.paymentMethod,
-      status: "received",
-      items: orderItems,
-      total,
-    })
-    .returning();
+  const order = await db.transaction(async (tx) => {
+    if (userId) {
+      await tx
+        .insert(usersTable)
+        .values({
+          id: userId,
+          email: parsed.data.email,
+          fullName: parsed.data.customerName,
+        })
+        .onConflictDoUpdate({
+          target: usersTable.id,
+          set: {
+            email: parsed.data.email,
+            fullName: parsed.data.customerName,
+            updatedAt: new Date(),
+          },
+        });
+    }
+
+    const [createdOrder] = await tx
+      .insert(ordersTable)
+      .values({
+        userId,
+        customerName: parsed.data.customerName,
+        email: parsed.data.email,
+        phone: parsed.data.phone,
+        city: parsed.data.city,
+        address: parsed.data.address,
+        notes: parsed.data.notes ?? null,
+        paymentMethod: parsed.data.paymentMethod,
+        status: "received",
+        items: orderItems,
+        total,
+      })
+      .returning();
+
+    if (!createdOrder) {
+      throw new Error("Order insert did not return a row.");
+    }
+    return createdOrder;
+  });
 
   req.log.info({ orderId: order.id, itemCount: orderItems.length }, "Order placed");
   const emailOrder: OrderEmailData = {

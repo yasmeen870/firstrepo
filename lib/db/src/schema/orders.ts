@@ -11,6 +11,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+import { usersTable } from "./users";
 
 export type StoredOrderItem = {
   productId: string;
@@ -21,10 +22,12 @@ export type StoredOrderItem = {
 };
 
 export const ordersTable = pgTable(
-  "ghiras_orders",
+  "orders",
   {
     id: serial("id").primaryKey(),
-    userId: varchar("user_id", { length: 255 }),
+    userId: varchar("user_id", { length: 255 }).references(() => usersTable.id, {
+      onDelete: "set null",
+    }),
     customerName: varchar("customer_name", { length: 120 }).notNull(),
     email: varchar("email", { length: 254 }).notNull(),
     phone: varchar("phone", { length: 32 }).notNull(),
@@ -41,7 +44,7 @@ export const ordersTable = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => [index("ghiras_orders_user_id_idx").on(table.userId)],
+  (table) => [index("orders_user_id_idx").on(table.userId)],
 );
 
 export const insertOrderSchema = createInsertSchema(ordersTable).omit({

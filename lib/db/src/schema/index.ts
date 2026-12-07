@@ -1,3 +1,6 @@
+export * from "./categories";
+export * from "./products";
+export * from "./users";
 export * from "./orders";
 //
 // Each model/table should ideally be split into different files.

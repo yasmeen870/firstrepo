@@ -9,14 +9,16 @@
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+- `pnpm --filter @workspace/db run push` — apply the Drizzle schema to the configured Supabase database
+- `pnpm --filter @workspace/scripts run migrate-supabase` — seed the initial catalog, preserve existing orders, and apply Supabase RLS policies
+- Required server env: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_POSTGRES_URL`
+- `DATABASE_URL` is retained for the one-time migration source; the live API uses `SUPABASE_POSTGRES_URL`
 
 ## Stack
 
 - pnpm workspaces, Node.js 24, TypeScript 5.9
 - API: Express 5
-- DB: PostgreSQL + Drizzle ORM
+- DB: Supabase PostgreSQL + Drizzle ORM; Supabase JS client reads public catalog data
 - Validation: Zod (`zod/v4`), `drizzle-zod`
 - API codegen: Orval (from OpenAPI spec)
 - Build: esbuild (CJS bundle)
@@ -24,14 +26,17 @@
 ## Where things live
 
 - `artifacts/ghiras-store` — Arabic RTL storefront, shopping cart, account, and checkout
-- `artifacts/api-server/src/lib/catalog.ts` — starter product catalog and storefront highlights
+- `artifacts/api-server/src/lib/catalog-store.ts` — Supabase-backed product and storefront reads
+- `supabase/seed/catalog.json` — initial catalog snapshot
 - `artifacts/api-server/src/routes` — catalog and order API routes
-- `lib/db/src/schema/orders.ts` — persisted customer orders
+- `lib/db/src/schema` — Supabase categories, products, Clerk-linked user profiles, and orders
+- `supabase/migrations` — Supabase Row Level Security policies
 - `lib/api-spec/openapi.yaml` — source of truth for API contracts
 
 ## Architecture decisions
 
 - Clerk handles customer accounts; guests can also place orders.
+- Clerk remains the identity provider; private profiles and orders are accessible only through the authenticated API. Public Supabase access is read-only for products and categories.
 - Checkout currently supports cash on delivery. Delivery charges are confirmed after submission.
 - The catalog and its prices/stock are starter content; replace them with the shop's confirmed inventory before launch.
 
