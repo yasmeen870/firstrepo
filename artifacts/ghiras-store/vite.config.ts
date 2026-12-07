@@ -27,9 +27,33 @@ if (!basePath) {
   );
 }
 
+const supabaseUrl = process.env.SUPABASE_URL?.trim();
+const supabasePublishableKey = process.env.SUPABASE_PUBLISHABLE_KEY?.trim();
+
+if (!supabaseUrl || !supabasePublishableKey) {
+  throw new Error(
+    'SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required to enable the store catalog subscription.',
+  );
+}
+
 export default defineConfig({
   base: basePath,
   plugins: [
+    {
+      name: 'ghiras-supabase-public-config',
+      enforce: 'pre',
+      transform(code, id) {
+        if (id.split('?')[0] !== path.resolve(import.meta.dirname, 'src/lib/supabase.ts')) {
+          return null;
+        }
+        return code
+          .replaceAll('__GHIRAS_SUPABASE_URL__', JSON.stringify(supabaseUrl))
+          .replaceAll(
+            '__GHIRAS_SUPABASE_PUBLISHABLE_KEY__',
+            JSON.stringify(supabasePublishableKey),
+          );
+      },
+    },
     react(),
     tailwindcss(),
     runtimeErrorOverlay(),

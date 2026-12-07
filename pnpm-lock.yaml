@@ -252,6 +252,9 @@ importers:
       '@clerk/react':
         specifier: ^6.19.7
         version: 6.19.7(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+      '@supabase/supabase-js':
+        specifier: ^2.120.0
+        version: 2.120.0
     devDependencies:
       '@hookform/resolvers':
         specifier: ^3.10.0

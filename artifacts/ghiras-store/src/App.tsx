@@ -322,7 +322,7 @@ function Footer() {
   </footer>;
 }
 
-function ProductCard({ product }: { product: Product }) {
+function ProductCard({ product, showDescription = false }: { product: Product; showDescription?: boolean }) {
   const { add, wish, toggleWish, setCartOpen } = useShopState();
   const saved = wish.includes(product.id);
   const offer = isOffer(product);
@@ -339,6 +339,7 @@ function ProductCard({ product }: { product: Product }) {
     </div>
     <Link href={`/product/${product.id}`} className="mt-3 block text-[11px] text-[#777a64] no-underline">{product.categoryName}</Link>
     <Link href={`/product/${product.id}`} className="mt-1 block text-base font-semibold text-[#344a39] no-underline">{product.name}</Link>
+    {showDescription && <p className="mt-1 text-xs leading-5 text-[#777a64]">{product.description}</p>}
     <div className="mt-2 flex items-center justify-between gap-2"><span className="flex flex-wrap items-baseline gap-x-2"><span className="font-semibold text-[#52765B]">{money(product.price)}</span>{product.oldPrice && <del className="text-xs text-[#99927c]">{money(product.oldPrice)}</del>}</span><span className="shrink-0 text-xs text-[#99927c]">{product.stock > 0 ? 'متوفر' : 'غير متوفر'}</span></div>
     <button type="button" disabled={product.stock <= 0} onClick={() => { add(product); setCartOpen(true); }}
       className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-[#52765B] px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-[#405e48] disabled:cursor-not-allowed disabled:bg-[#9aa69a]">
@@ -508,6 +509,7 @@ function HomePage() {
 
 function ShopPage() {
   const search = useSearch();
+  const queryClient = useQueryClient();
   const [queryText,setQueryText] = useState(()=>new URLSearchParams(window.location.search).get('q')||'');
   const [category,setCategory] = useState(()=>new URLSearchParams(window.location.search).get('category')||'');
   const [offersOnly,setOffersOnly] = useState(()=>new URLSearchParams(window.location.search).get('collection')==='offers');
@@ -529,13 +531,57 @@ function ShopPage() {
     setOffersOnly(searchParams.get('collection') === 'offers');
     setLevel(aliases[levelValue] || levelValue);
   }, [search]);
+  useEffect(() => {
+    const refreshCatalog = () => {
+      void queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: getGetStorefrontQueryKey() });
+    };
+
+    let disposed = false;
+    let removeChannel: (() => void) | undefined;
+
+    void import('@/lib/supabase')
+      .then(({ supabase }) => {
+        const channel = supabase
+          .channel('ghiras-store-products')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'products' },
+            refreshCatalog,
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'categories' },
+            refreshCatalog,
+          )
+          .subscribe((status) => {
+            if (status === 'SUBSCRIBED') refreshCatalog();
+          });
+
+        const cleanup = () => {
+          void supabase.removeChannel(channel).catch(() => undefined);
+        };
+        if (disposed) cleanup();
+        else removeChannel = cleanup;
+      })
+      .catch(() => {
+        console.warn(
+          'Supabase live updates are unavailable; periodic catalog refresh remains active.',
+        );
+      });
+
+    return () => {
+      disposed = true;
+      removeChannel?.();
+    };
+  }, [queryClient]);
   const params = useMemo<ListProductsParams>(()=>({ q:queryText||undefined, category:category||undefined, level:level||undefined, minPrice:minPrice?Number(minPrice):undefined, maxPrice:maxPrice?Number(maxPrice):undefined, sort:sort as ListProductsParams['sort'] }),[queryText,category,level,minPrice,maxPrice,sort]);
-  const result = useListProducts(params,{query:{queryKey:getListProductsQueryKey(params)}});
+  const result = useListProducts(params,{query:{queryKey:getListProductsQueryKey(params),refetchInterval:30000,refetchIntervalInBackground:false}});
   const visibleProducts = useMemo(() => {
     const products = result.data ?? [];
     return offersOnly ? products.filter(isOffer) : products;
   }, [offersOnly, result.data]);
-  const storefront = useGetStorefront({query:{queryKey:getGetStorefrontQueryKey()}});
+  const storefront = useGetStorefront({query:{queryKey:getGetStorefrontQueryKey(),refetchInterval:30000,refetchIntervalInBackground:false}});
   const clear = () => {setQueryText('');setCategory('');setLevel('');setMinPrice('');setMaxPrice('');setSort('featured');};
   const filters = <div className="space-y-6">
     <div><label className="mb-2 block text-sm font-semibold">ابحث عن منتج</label><div className="flex items-center gap-2 rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-3"><Search size={17} className="text-[#77816a]"/><input value={queryText} onChange={e=>setQueryText(e.target.value)} placeholder="اسم المنتج..." className="w-full bg-transparent py-3 text-sm outline-none" data-testid="input-product-search"/></div></div>
@@ -548,7 +594,7 @@ function ShopPage() {
     <div className="mb-10 border-b border-[#ded7c3] pb-8"><p className="eyebrow mb-3 text-[#E68A6B]">كل ما تحتاجه لتنمو</p><h1 className="serif text-4xl text-[#314b39] md:text-6xl">{offersOnly?'هدايا وعروض':'متجر غراس'}</h1><p className="mt-3 text-sm text-[#777a64]">{offersOnly?'منتجات مختارة عليها عروض مميزة.':'اختيارات مدروسة لكل حديقة، مهما كان حجمها.'}</p></div>
     <div className="flex items-center justify-between gap-3 border-b border-[#ded7c3] pb-5"><span className="text-sm text-[#777a64]">{result.isLoading?'—':visibleProducts.length} منتج</span><div className="flex items-center gap-2"><button onClick={()=>setMobileFilters(!mobileFilters)} className="flex items-center gap-2 rounded-full border border-[#dcd5c3] px-4 py-2 text-sm lg:hidden"><SlidersHorizontal size={15}/> تصفية</button><label className="flex items-center gap-2 text-xs text-[#777a64]">ترتيب<select value={sort} onChange={e=>setSort(e.target.value)} className="rounded-full border border-[#dcd5c3] bg-transparent px-3 py-2 text-sm text-[#344a39]"><option value="featured">مميز</option><option value="price-asc">السعر: الأقل</option><option value="price-desc">السعر: الأعلى</option><option value="rating">الأعلى تقييماً</option></select></label></div></div>
     {mobileFilters&&<div className="my-5 rounded-2xl border border-[#ded7c3] p-5 lg:hidden">{filters}</div>}
-     <div className="grid gap-9 pt-7 lg:grid-cols-[220px_1fr]"><aside className="hidden lg:block">{filters}</aside><div>{result.isLoading?<LoadingProducts/>:result.isError?<ErrorPanel retry={()=>result.refetch()}/>:visibleProducts.length?<div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3">{visibleProducts.map(p=><ProductCard key={p.id} product={p}/>)}</div>:<div className="rounded-3xl bg-[#eee8d7] px-6 py-16 text-center"><Sprout className="mx-auto mb-3 text-[#52765B]"/><h3 className="text-lg font-semibold">لم نجد ما تبحث عنه</h3><p className="mt-2 text-sm text-[#777a64]">جرّب تغيير كلمات البحث أو مسح خيارات التصفية.</p><button onClick={clear} className="mt-5 rounded-full bg-[#52765B] px-5 py-2.5 text-sm text-white">مسح التصفية</button></div>}</div></div>
+      <div className="grid gap-9 pt-7 lg:grid-cols-[220px_1fr]"><aside className="hidden lg:block">{filters}</aside><div>{result.isLoading?<LoadingProducts/>:result.isError?<ErrorPanel retry={()=>result.refetch()}/>:visibleProducts.length?<div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3">{visibleProducts.map(p=><ProductCard key={p.id} product={p} showDescription/>)}</div>:<div className="rounded-3xl bg-[#eee8d7] px-6 py-16 text-center"><Sprout className="mx-auto mb-3 text-[#52765B]"/><h3 className="text-lg font-semibold">لم نجد ما تبحث عنه</h3><p className="mt-2 text-sm text-[#777a64]">جرّب تغيير كلمات البحث أو مسح خيارات التصفية.</p><button onClick={clear} className="mt-5 rounded-full bg-[#52765B] px-5 py-2.5 text-sm text-white">مسح التصفية</button></div>}</div></div>
   </main><Footer/></>;
 }
 

@@ -37,6 +37,8 @@
 
 - Clerk handles customer accounts; guests can also place orders.
 - Clerk remains the identity provider; private profiles and orders are accessible only through the authenticated API. Public Supabase access is read-only for products and categories.
+- The shop page listens for Supabase changes to products and categories, then refreshes its existing filtered queries; polling provides a fallback if the live connection drops.
+- The browser receives only the Supabase URL and publishable key. The PostgreSQL connection string stays server-side.
 - Checkout currently supports cash on delivery. Delivery charges are confirmed after submission.
 - The catalog and its prices/stock are starter content; replace them with the shop's confirmed inventory before launch.
 
