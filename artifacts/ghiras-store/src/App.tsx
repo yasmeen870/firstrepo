@@ -6,6 +6,7 @@ import {
   type ListProductsParams, type Order, type Product,
 } from '@workspace/api-client-react';
 import { useAuth, getUserFullName, SupabaseAuthProvider } from '@/lib/auth-context';
+import { loginWithSession, registerWithSession } from '@/lib/auth-flows';
 import { supabase } from '@/lib/supabase';
 import { useToast } from '@/hooks/use-toast';
 import { Link, Route, Router as WouterRouter, Switch, useLocation, useParams, useSearch } from 'wouter';
@@ -24,6 +25,29 @@ const queryClient = new QueryClient();
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const isOffer = (product: Product) => product.tag === 'عرض خاص' || (product.oldPrice != null && product.oldPrice > product.price);
 const money = (value: number) => `${Number(value || 0).toFixed(3)} د.ك`;
+function authErrorMessage(message: string, action: 'login' | 'signup') {
+  const normalized = message.toLowerCase();
+  if (
+    action === 'signup' &&
+    (normalized.includes('already registered') ||
+      normalized.includes('already exists') ||
+      normalized.includes('user exists'))
+  ) {
+    return 'هذا البريد مرتبط بحساب موجود. جرّب تسجيل الدخول بدلاً من إنشاء حساب جديد.';
+  }
+  if (action === 'login' && normalized.includes('invalid login credentials')) {
+    return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+  }
+  if (normalized.includes('email not confirmed')) {
+    return 'يحتاج البريد الإلكتروني إلى التأكيد قبل تسجيل الدخول.';
+  }
+  if (normalized.includes('password')) {
+    return `تعذر إتمام العملية بسبب كلمة المرور: ${message}`;
+  }
+  return `${action === 'login' ? 'تعذر تسجيل الدخول' : 'تعذر إنشاء الحساب'}: ${message}`;
+}
+const authExceptionMessage = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
 const orderStatusLabel = (status: string) => ({
   received: 'تم استلام الطلب',
   confirmed: 'تم تأكيد الطلب',
@@ -920,7 +944,13 @@ function AccountPage() {
   if(!user) return <><Header/><main className="page-wrap py-20 text-center"><CircleUserRound className="mx-auto mb-4 text-[#52765B]" size={34}/><h1 className="serif text-4xl">ملفك ينمو هنا</h1><p className="mt-3 text-sm text-[#777a64]">سجّل الدخول لمتابعة طلباتك وبيانات حسابك.</p><Link href="/sign-in" className="mt-6 inline-flex rounded-full bg-[#52765B] px-7 py-3 text-sm text-white no-underline">تسجيل الدخول</Link></main><Footer/></>;
   return <><Header/><main className="page-wrap min-h-[60vh] py-12 md:py-16">
     <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#ded7c3] pb-8"><div><p className="eyebrow mb-2 text-[#E68A6B]">مساحتك في غراس</p><h1 className="serif text-4xl text-[#314b39] md:text-5xl">أهلاً، {fullName||authDisplayName||'بك'}</h1><p className="mt-2 text-sm text-[#777a64]">{user.email}</p></div><button onClick={handleSignOut} className="flex items-center gap-2 rounded-full border border-[#d7d0bc] px-5 py-2.5 text-sm text-[#52765B]"><LogOut size={16}/> تسجيل الخروج</button></div>
-    <section className="mt-8 rounded-3xl bg-[#e8ead2] p-5 sm:p-7">
+    <section className="relative isolate mt-8 rounded-3xl bg-[#e8ead2] p-5 sm:p-7">
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 76 92" fill="none" className="pointer-events-none absolute left-3 top-3 z-0 h-[62px] w-[48px] opacity-[0.16] sm:left-5 sm:top-4 sm:h-[82px] sm:w-[68px]">
+        <path d="M14 86C19 68 23 50 22 28C21 19 22 11 26 5" stroke="#52765B" strokeWidth="1.35" strokeLinecap="round"/>
+        <path d="M22 66C12 62 7 55 8 47C16 48 22 54 22 62M22 52C31 47 35 40 33 32C25 35 21 41 22 49M22 38C14 34 11 28 13 21C20 24 23 29 22 36M24 25C32 21 36 15 34 9C28 11 24 16 24 23" stroke="#52765B" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
+        <path d="M8 47C12 52 16 57 22 62M33 32C29 38 25 43 22 49M13 21C17 27 20 31 22 36M34 9C30 14 27 18 24 23" stroke="#52765B" strokeWidth="1" strokeLinecap="round"/>
+      </svg>
+      <div className="relative z-10">
       <div className="mb-5 flex items-center gap-3"><UserRound className="text-[#52765B]" size={24}/><div><h2 className="serif text-2xl text-[#314b39]">بياناتك الشخصية</h2><p className="mt-1 text-xs text-[#68705b]">حدّث معلوماتك لتبقى تفاصيل حسابك محدثة.</p></div></div>
       {profileLoading?<div className="h-32 animate-pulse rounded-2xl bg-white/60"/>:profileError?<div role="alert" className="rounded-2xl bg-white/70 p-4 text-sm text-[#9c604a]">{profileError}<button type="button" onClick={()=>setProfileRevision(value=>value+1)} className="mr-3 underline">إعادة المحاولة</button></div>:<form onSubmit={handleProfileSave} className="grid gap-4 sm:grid-cols-2">
         <label className="grid gap-2 text-sm text-[#405844]">الاسم الكامل<input required value={fullName} onChange={event=>setFullName(event.target.value)} autoComplete="name" className="min-w-0 rounded-xl border border-[#d7d0bc] bg-[#fffdf7] px-4 py-3 text-[#314b39] outline-none focus:border-[#52765B]"/></label>
@@ -928,6 +958,7 @@ function AccountPage() {
         <label className="grid gap-2 text-sm text-[#405844] sm:col-span-2">رقم الهاتف<input type="tel" value={phone} onChange={event=>setPhone(event.target.value)} autoComplete="tel" className="min-w-0 rounded-xl border border-[#d7d0bc] bg-[#fffdf7] px-4 py-3 text-[#314b39] outline-none focus:border-[#52765B]"/></label>
         <div className="flex flex-wrap items-center gap-4 sm:col-span-2"><button disabled={savingProfile} type="submit" className="rounded-full bg-[#52765B] px-6 py-3 text-sm text-white transition hover:bg-[#405e48] disabled:opacity-60">{savingProfile?'جارٍ الحفظ…':'حفظ التغييرات'}</button>{profileMessage&&<p role="status" className="text-sm text-[#405844]">{profileMessage}</p>}{profileError&&<p role="alert" className="text-sm text-[#9c604a]">{profileError}</p>}</div>
       </form>}
+      </div>
     </section>
     <section className="mt-10">
       <div className="mb-5 flex items-end justify-between gap-3"><div><p className="eyebrow mb-2 text-[#E68A6B]">اختياراتك المحفوظة</p><h2 className="serif text-3xl text-[#314b39]">مفضلتي</h2></div><Link href="/wishlist" className="text-sm text-[#52765B] no-underline">عرض القائمة كاملة</Link></div>
@@ -1011,7 +1042,7 @@ function SignInPage() {
   const resumeCheckout=new URLSearchParams(useSearch()).get('resumeCheckout')==='1';
   const resumeQuery=resumeCheckout?'?resumeCheckout=1':'';
   const [location,setLocation]=useLocation();
-  const {user,isLoaded}=useAuth();
+  const {user,isLoaded,syncSession}=useAuth();
   const [email,setEmail]=useState('');
   const [password,setPassword]=useState('');
   const [error,setError]=useState('');
@@ -1020,11 +1051,23 @@ function SignInPage() {
   const submit=async(event:FormEvent<HTMLFormElement>)=>{
     event.preventDefault();setError('');setSubmitting(true);
     try {
-      const {error:authError}=await supabase.auth.signInWithPassword({email:email.trim(),password});
-      if(authError){setError('تعذر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.');return;}
+      const result=await loginWithSession(supabase.auth,{email:email.trim(),password});
+      if(result.status==='error'){
+        console.error('[Supabase Auth] Sign-in failed',result.error);
+        setError(authErrorMessage(result.error.message,'login'));
+        return;
+      }
+      if(result.status==='no-session'){
+        const missingSessionError=new Error('Supabase sign-in returned no session.');
+        console.error('[Supabase Auth] Sign-in returned no session',missingSessionError);
+        setError('تم قبول بيانات الدخول، لكن لم يُرجع Supabase جلسة صالحة. لم يتم تحويلك؛ حاول تسجيل الدخول مرة أخرى.');
+        return;
+      }
+      syncSession(result.session);
       setLocation(resumeCheckout?'/?resumeCheckout=1':'/account');
-    } catch {
-      setError('تعذر الاتصال بخدمة تسجيل الدخول. حاول مرة أخرى.');
+    } catch (authError) {
+      console.error('[Supabase Auth] Sign-in or session persistence failed',authError);
+      setError(`تعذر تسجيل الدخول: ${authExceptionMessage(authError)}`);
     } finally {
       setSubmitting(false);
     }
@@ -1035,7 +1078,7 @@ function SignUpPage() {
   const resumeCheckout=new URLSearchParams(useSearch()).get('resumeCheckout')==='1';
   const resumeQuery=resumeCheckout?'?resumeCheckout=1':'';
   const [location,setLocation]=useLocation();
-  const {user,isLoaded}=useAuth();
+  const {user,isLoaded,syncSession}=useAuth();
   const [fullName,setFullName]=useState('');
   const [email,setEmail]=useState('');
   const [password,setPassword]=useState('');
@@ -1046,16 +1089,32 @@ function SignUpPage() {
   const submit=async(event:FormEvent<HTMLFormElement>)=>{
     event.preventDefault();setError('');setRegistrationStarted(true);setSubmitting(true);
     try {
-      const {data,error:authError}=await supabase.auth.signUp({
+      const result=await registerWithSession(supabase.auth,{
+        fullName:fullName.trim(),
         email:email.trim(),
         password,
-        options:{data:{full_name:fullName.trim()}},
       });
-      if(authError){setError('تعذر إنشاء الحساب. تحقق من البيانات وحاول مرة أخرى.');return;}
-      if(!data.session){setError('لم تُنشأ جلسة تلقائية. عطّل تأكيد البريد الإلكتروني في إعدادات Supabase Auth ثم أعد المحاولة.');return;}
+      if(result.status==='error'){
+        console.error('[Supabase Auth] Sign-up failed',result.error);
+        setError(authErrorMessage(result.error.message,'signup'));
+        return;
+      }
+      if(result.status==='no-session'){
+        if(result.user?.identities?.length===0){
+          console.warn('[Supabase Auth] Sign-up returned no session for an existing identity.');
+          setError('لا يمكن إنشاء حساب جديد بهذا البريد. جرّب تسجيل الدخول أو استخدم بريداً آخر.');
+          return;
+        }
+        const missingSessionError=new Error('Supabase sign-up returned no session.');
+        console.error('[Supabase Auth] Sign-up returned no session',missingSessionError);
+        setError('لم يُرجع Supabase جلسة بعد التسجيل، لذلك بقيت في هذه الصفحة. تحقق من إعداد تأكيد البريد ثم سجّل الدخول.');
+        return;
+      }
+      syncSession(result.session);
       setLocation('/?welcome=signup');
-    } catch {
-      setError('تعذر الاتصال بخدمة إنشاء الحساب. حاول مرة أخرى.');
+    } catch (authError) {
+      console.error('[Supabase Auth] Sign-up or session persistence failed',authError);
+      setError(`تعذر إنشاء الحساب: ${authExceptionMessage(authError)}`);
     } finally {
       setSubmitting(false);
     }

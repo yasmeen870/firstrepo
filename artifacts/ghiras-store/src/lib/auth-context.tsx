@@ -18,6 +18,7 @@ type AuthContextValue = {
   isLoaded: boolean;
   isSignedIn: boolean;
   signOut: () => Promise<void>;
+  syncSession: (session: Session | null) => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -28,20 +29,21 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
   const [isLoaded, setIsLoaded] = useState(false);
   const previousUserId = useRef<string | null | undefined>(undefined);
 
+  const syncSession = useCallback((nextSession: Session | null) => {
+    const userId = nextSession?.user.id ?? null;
+    if (
+      previousUserId.current !== undefined &&
+      previousUserId.current !== userId
+    ) {
+      queryClient.clear();
+    }
+    previousUserId.current = userId;
+    setSession(nextSession);
+    setIsLoaded(true);
+  }, [queryClient]);
+
   useEffect(() => {
     let active = true;
-    const applySession = (nextSession: Session | null) => {
-      const userId = nextSession?.user.id ?? null;
-      if (
-        previousUserId.current !== undefined &&
-        previousUserId.current !== userId
-      ) {
-        queryClient.clear();
-      }
-      previousUserId.current = userId;
-      setSession(nextSession);
-      setIsLoaded(true);
-    };
 
     setAuthTokenGetter(async () => {
       const { data } = await supabase.auth.getSession();
@@ -51,7 +53,7 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (active) applySession(nextSession);
+      if (active) syncSession(nextSession);
     });
 
     void supabase.auth
@@ -63,7 +65,7 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
           setIsLoaded(true);
           return;
         }
-        applySession(data.session);
+        syncSession(data.session);
       })
       .catch(() => {
         if (!active) return;
@@ -76,7 +78,7 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
       subscription.unsubscribe();
       setAuthTokenGetter(null);
     };
-  }, [queryClient]);
+  }, [syncSession]);
 
   const signOut = useCallback(async () => {
     const { error } = await supabase.auth.signOut();
@@ -89,8 +91,9 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
       isLoaded,
       isSignedIn: Boolean(session?.user),
       signOut,
+      syncSession,
     }),
-    [isLoaded, session, signOut],
+    [isLoaded, session, signOut, syncSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -38,6 +38,7 @@
 - Supabase Auth handles customer accounts; guests can also place orders.
 - Supabase Auth IDs own profiles, favorites, orders, and order items. RLS limits profile/favorite/order reads and permitted profile edits to the authenticated owner; order totals, line prices, and statuses remain server-managed.
 - A database trigger creates and synchronizes profiles from Supabase Auth. Authenticated customers read their order history directly through Supabase; the API verifies tokens and calculates authoritative order prices before writing orders and line items.
+- The 30% first-order discount is for signed-in accounts only. The API checks the customer's Supabase order history inside a per-user transaction lock and stores original, discount, and final totals; guest orders are not eligible.
 - The shop page listens for Supabase changes to products and categories, then refreshes its existing filtered queries; polling provides a fallback if the live connection drops.
 - The browser receives only the Supabase URL and publishable key. The PostgreSQL connection string stays server-side.
 - Checkout currently supports cash on delivery. Delivery charges are confirmed after submission.
