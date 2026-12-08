@@ -16,6 +16,7 @@ import {
   Mail, MapPin, LogOut, CircleUserRound,
 } from 'lucide-react';
 import NotFound from '@/pages/not-found';
+import GardeningAssistantPage from '@/pages/gardening-assistant';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -322,7 +323,7 @@ function Header() {
       if (frame) window.cancelAnimationFrame(frame);
     };
   }, [mobileNav]);
-  const links = [['الرئيسية', '/'], ['المتجر', '/shop'], ['دليل الزراعة', '/#journal']];
+  const links = [['الرئيسية', '/'], ['المتجر', '/shop'], ['المزارع الذكي', '/gardening-assistant']];
   const storeCategories = [
     ['نباتات وشتلات', 'plants'],
     ['بذور', 'seeds'],
@@ -1143,6 +1144,7 @@ function ProtectedAccount() { const {isLoaded,isSignedIn}=useAuth(); if(!isLoade
 function SignInPrompt(){return <><Header/><main className="page-wrap py-24 text-center"><h1 className="serif text-4xl">هذه المساحة لك</h1><p className="mt-3 text-sm text-[#777a64]">سجّل الدخول للاطلاع على طلباتك.</p><Link href="/sign-in" className="mt-6 inline-flex rounded-full bg-[#52765B] px-6 py-3 text-sm text-white no-underline">تسجيل الدخول</Link></main><Footer/></>}
 
 function HomeRedirect(){return <HomePage/>;}
+function GardeningAssistantRoute(){return <><Header/><GardeningAssistantPage/><Footer/></>;}
 function RouterContent(){
   const [location,setLocation]=useLocation();
   return <ErrorBoundary resetKey={location}><StoreProvider><Switch>
@@ -1152,6 +1154,7 @@ function RouterContent(){
     <Route path="/guide/:slug" component={GuideArticlePage}/>
     <Route path="/wishlist" component={WishlistPage}/>
     <Route path="/account" component={ProtectedAccount}/>
+    <Route path="/gardening-assistant" component={GardeningAssistantRoute}/>
     <Route path="/sign-in/*?" component={SignInPage}/>
     <Route path="/sign-up/*?" component={SignUpPage}/>
     <Route component={NotFound}/>

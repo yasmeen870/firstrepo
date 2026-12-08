@@ -5,6 +5,48 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export interface ApiError {
+  error: string;
+}
+
+export type GardeningChatMessageRole = typeof GardeningChatMessageRole[keyof typeof GardeningChatMessageRole];
+
+
+export const GardeningChatMessageRole = {
+  user: 'user',
+  assistant: 'assistant',
+} as const;
+
+export interface GardeningChatMessage {
+  role: GardeningChatMessageRole;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  content: string;
+}
+
+export type GardeningChatInputLanguage = typeof GardeningChatInputLanguage[keyof typeof GardeningChatInputLanguage];
+
+
+export const GardeningChatInputLanguage = {
+  ar: 'ar',
+  en: 'en',
+} as const;
+
+export interface GardeningChatInput {
+  language: GardeningChatInputLanguage;
+  /**
+     * @minItems 1
+     * @maxItems 12
+     */
+  messages: GardeningChatMessage[];
+}
+
+export interface GardeningChatResponse {
+  answer: string;
+}
+
 export interface HealthStatus {
   status: string;
 }

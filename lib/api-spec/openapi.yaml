@@ -14,6 +14,8 @@ tags:
     description: Store catalog and product discovery
   - name: orders
     description: Customer orders
+  - name: gardening-assistant
+    description: AI gardening guidance
 paths:
   /healthz:
     get:
@@ -157,8 +159,79 @@ paths:
           description: Authentication required
         "404":
           description: Order not found
+  /gardening-assistant/chat:
+    post:
+      operationId: sendGardeningChat
+      tags: [gardening-assistant]
+      summary: Ask the gardening assistant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GardeningChatInput"
+      responses:
+        "200":
+          description: Gardening assistant reply
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GardeningChatResponse"
+        "400":
+          description: Invalid chat request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Gardening assistant temporarily unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "504":
+          description: Gardening assistant timed out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
 components:
   schemas:
+    ApiError:
+      type: object
+      properties:
+        error: { type: string }
+      required: [error]
+    GardeningChatMessage:
+      type: object
+      properties:
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+          minLength: 1
+          maxLength: 4000
+      required: [role, content]
+    GardeningChatInput:
+      type: object
+      properties:
+        language:
+          type: string
+          enum: [ar, en]
+          default: ar
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items:
+            $ref: "#/components/schemas/GardeningChatMessage"
+      required: [language, messages]
+    GardeningChatResponse:
+      type: object
+      properties:
+        answer: { type: string }
+      required: [answer]
     HealthStatus:
       type: object
       properties:

@@ -6,7 +6,13 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './apiError';
 export * from './category';
+export * from './gardeningChatInput';
+export * from './gardeningChatInputLanguage';
+export * from './gardeningChatMessage';
+export * from './gardeningChatMessageRole';
+export * from './gardeningChatResponse';
 export * from './healthStatus';
 export * from './listProductsParams';
 export * from './listProductsSort';

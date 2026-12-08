@@ -25,6 +25,9 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  ApiError,
+  GardeningChatInput,
+  GardeningChatResponse,
   HealthStatus,
   ListProductsParams,
   Order,
@@ -761,4 +764,92 @@ export function useGetOrder<TData = Awaited<ReturnType<typeof getOrder>>, TError
 
 
 
+
+export const getSendGardeningChatUrl = () => {
+
+
+
+
+  return `/api/gardening-assistant/chat`
+}
+
+/**
+ * @summary Ask the gardening assistant
+ */
+export const sendGardeningChat = async (gardeningChatInput: GardeningChatInput, options?: Parameters<typeof customFetch>[1]): Promise<GardeningChatResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<GardeningChatResponse>(getSendGardeningChatUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(gardeningChatInput)
+  }
+);}
+
+
+
+
+
+export const getSendGardeningChatMutationKey = () => ['sendGardeningChat'] as const;
+
+export const getSendGardeningChatMutationOptions = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendGardeningChat>>, TError,SendGardeningChatMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendGardeningChat>>, TError,SendGardeningChatMutationVariables, TContext> => {
+
+const mutationKey = getSendGardeningChatMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendGardeningChat>>, SendGardeningChatMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  sendGardeningChat(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendGardeningChatMutationResult = NonNullable<Awaited<ReturnType<typeof sendGardeningChat>>>
+    export type SendGardeningChatMutationBody = BodyType<GardeningChatInput>
+    export type SendGardeningChatMutationError = ErrorType<ApiError>
+    export type SendGardeningChatMutationVariables = {data: BodyType<GardeningChatInput>}
+
+    /**
+ * @summary Ask the gardening assistant
+ */
+export const useSendGardeningChat = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendGardeningChat>>, TError,SendGardeningChatMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendGardeningChat>>,
+        TError,
+        SendGardeningChatMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendGardeningChatMutationOptions(options), queryClient);
+    }
 

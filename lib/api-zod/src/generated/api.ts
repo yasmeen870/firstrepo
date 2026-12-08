@@ -250,3 +250,26 @@ export const GetOrderResponse = zod.object({
 })
 
 
+/**
+ * @summary Ask the gardening assistant
+ */
+export const sendGardeningChatBodyLanguageDefault = `ar`;
+export const sendGardeningChatBodyMessagesItemContentMax = 4000;
+
+export const sendGardeningChatBodyMessagesMax = 12;
+
+
+
+export const SendGardeningChatBody = zod.object({
+  "language": zod.enum(['ar', 'en']).default(sendGardeningChatBodyLanguageDefault),
+  "messages": zod.array(zod.object({
+  "role": zod.enum(['user', 'assistant']),
+  "content": zod.string().min(1).max(sendGardeningChatBodyMessagesItemContentMax)
+})).min(1).max(sendGardeningChatBodyMessagesMax)
+})
+
+export const SendGardeningChatResponse = zod.object({
+  "answer": zod.string()
+})
+
+
