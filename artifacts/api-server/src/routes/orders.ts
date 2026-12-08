@@ -1,5 +1,4 @@
 import { Router, type IRouter } from "express";
-import { getAuth } from "@clerk/express";
 import { and, desc, eq } from "drizzle-orm";
 import {
   CreateOrderBody,
@@ -15,6 +14,7 @@ import {
   type StoredOrderItem,
 } from "@workspace/db";
 import { getCatalog } from "../lib/catalog-store";
+import { getRequestAuth } from "../lib/supabase-auth";
 import {
   buildCustomerOrderEmail,
   buildStoreOrderEmail,
@@ -36,6 +36,12 @@ router.post("/orders", async (req, res): Promise<void> => {
   const parsed = CreateOrderBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "يرجى مراجعة بيانات الطلب." });
+    return;
+  }
+
+  const requestAuth = await getRequestAuth(req);
+  if (requestAuth.kind === "invalid") {
+    res.status(401).json({ error: "انتهت جلسة الدخول. سجّل الدخول مجدداً." });
     return;
   }
 
@@ -86,7 +92,8 @@ router.post("/orders", async (req, res): Promise<void> => {
       .reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
       .toFixed(3),
   );
-  const userId = getAuth(req).userId ?? null;
+  const userId =
+    requestAuth.kind === "authenticated" ? requestAuth.user.id : null;
 
   const order = await db.transaction(async (tx) => {
     if (userId) {
@@ -169,12 +176,13 @@ router.post("/orders", async (req, res): Promise<void> => {
 });
 
 router.get("/orders", async (req, res): Promise<void> => {
-  const userId = getAuth(req).userId;
-  if (!userId) {
+  const requestAuth = await getRequestAuth(req);
+  if (requestAuth.kind !== "authenticated") {
     res.status(401).json({ error: "سجّل الدخول لعرض طلباتك." });
     return;
   }
 
+  const userId = requestAuth.user.id;
   const orders = await db
     .select()
     .from(ordersTable)
@@ -190,12 +198,13 @@ router.get("/orders/:id", async (req, res): Promise<void> => {
     res.status(400).json({ error: "رقم الطلب غير صالح." });
     return;
   }
-  const userId = getAuth(req).userId;
-  if (!userId) {
+  const requestAuth = await getRequestAuth(req);
+  if (requestAuth.kind !== "authenticated") {
     res.status(401).json({ error: "سجّل الدخول لعرض هذا الطلب." });
     return;
   }
 
+  const userId = requestAuth.user.id;
   const [order] = await db
     .select()
     .from(ordersTable)

@@ -1,13 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from '@clerk/react';
-import { publishableKeyFromHost } from '@clerk/react/internal';
-import { arSA } from '@clerk/localizations';
 import {
   getGetOrderQueryKey, getGetProductQueryKey, getGetStorefrontQueryKey, getListOrdersQueryKey, getListProductsQueryKey,
   useCreateOrder, useGetOrder, useGetProduct, useGetStorefront, useListOrders, useListProducts,
   type ListProductsParams, type Order, type Product,
 } from '@workspace/api-client-react';
+import { useAuth, getUserFullName, SupabaseAuthProvider } from '@/lib/auth-context';
+import { supabase } from '@/lib/supabase';
+import { useToast } from '@/hooks/use-toast';
 import { Link, Route, Router as WouterRouter, Switch, useLocation, useParams, useSearch } from 'wouter';
 import {
   ArrowLeft, ArrowUpLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Flower2, Gift, Heart, Leaf, Menu, Minus,
@@ -22,18 +22,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 type CartLine = { product: Product; quantity: number };
 const queryClient = new QueryClient();
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
-const checkoutReturnUrl = `${basePath}/?resumeCheckout=1`;
-const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
-const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 const isOffer = (product: Product) => product.tag === 'عرض خاص' || (product.oldPrice != null && product.oldPrice > product.price);
-const ghirasClerkLocalization = {
-  ...arSA,
-  formFieldInputPlaceholder__emailAddress: 'أدخل بريدك الإلكتروني',
-  formFieldInputPlaceholder__emailAddress_username: 'أدخل بريدك الإلكتروني',
-  formFieldInputPlaceholder__password: 'أدخل كلمة المرور',
-  formFieldInputPlaceholder__signUpPassword: 'أنشئ كلمة مرور',
-};
-function stripBase(path: string) { return basePath && path.startsWith(basePath) ? path.slice(basePath.length) || '/' : path; }
 const money = (value: number) => `${Number(value || 0).toFixed(3)} د.ك`;
 const orderStatusLabel = (status: string) => ({
   received: 'تم استلام الطلب',
@@ -55,19 +44,111 @@ function readStorage<T>(key: string, fallback: T): T {
 }
 
 function useStore() {
+  const { user, isLoaded } = useAuth();
+  const { toast } = useToast();
   const [cart, setCart] = useState<CartLine[]>(() => readStorage<CartLine[]>(cartKey, []));
-  const [wish, setWish] = useState<string[]>(() => readStorage<string[]>(wishKey, []));
+  const [guestWish, setGuestWish] = useState<string[]>(() => readStorage<string[]>(wishKey, []));
+  const [accountWish, setAccountWish] = useState<{ userId: string; ids: string[] } | null>(null);
+  const [favoritesLoading, setFavoritesLoading] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   useEffect(() => { localStorage.setItem(cartKey, JSON.stringify(cart)); }, [cart]);
-  useEffect(() => { localStorage.setItem(wishKey, JSON.stringify(wish)); }, [wish]);
+  useEffect(() => {
+    if (user) return;
+    if (guestWish.length) localStorage.setItem(wishKey, JSON.stringify(guestWish));
+    else localStorage.removeItem(wishKey);
+  }, [guestWish, user]);
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (!user) {
+      setAccountWish(null);
+      setFavoritesLoading(false);
+      return;
+    }
+
+    let active = true;
+    const userId = user.id;
+    const guestFavorites = [...guestWish];
+    setFavoritesLoading(true);
+    void (async () => {
+      const { data, error } = await supabase
+        .from('favorites')
+        .select('product_id')
+        .eq('user_id', userId);
+      if (error) throw error;
+
+      const savedIds = (data ?? []).map((favorite) => favorite.product_id);
+      const savedSet = new Set(savedIds);
+      const favoritesToCopy = guestFavorites.filter((id) => !savedSet.has(id));
+      if (favoritesToCopy.length) {
+        const { error: insertError } = await supabase
+          .from('favorites')
+          .upsert(
+            favoritesToCopy.map((productId) => ({ user_id: userId, product_id: productId })),
+            { onConflict: 'user_id,product_id', ignoreDuplicates: true },
+          );
+        if (insertError) throw insertError;
+      }
+
+      if (!active) return;
+      setAccountWish({ userId, ids: [...new Set([...savedIds, ...guestFavorites])] });
+      if (guestFavorites.length) {
+        setGuestWish([]);
+        localStorage.removeItem(wishKey);
+      }
+      setFavoritesLoading(false);
+    })().catch(() => {
+      if (!active) return;
+      setFavoritesLoading(false);
+      toast({
+        title: 'تعذر تحميل المفضلة',
+        description: 'حاول مجدداً بعد التحقق من اتصالك.',
+        variant: 'destructive',
+      });
+    });
+
+    return () => { active = false; };
+  }, [guestWish, isLoaded, toast, user]);
+
+  const wish = user
+    ? accountWish?.userId === user.id ? accountWish.ids : []
+    : guestWish;
   const add = (product: Product) => setCart(old => {
     const found = old.find(line => line.product.id === product.id);
     return found ? old.map(line => line.product.id === product.id ? { ...line, quantity: Math.min(99, line.quantity + 1) } : line) : [...old, { product, quantity: 1 }];
   });
   const quantity = (id: string, amount: number) => setCart(old => old.map(line => line.product.id === id ? { ...line, quantity: Math.min(99, line.quantity + amount) } : line).filter(line => line.quantity > 0));
-  const toggleWish = (id: string) => setWish(old => old.includes(id) ? old.filter(value => value !== id) : [...old, id]);
-  return { cart, wish, cartOpen, setCartOpen, checkoutOpen, setCheckoutOpen, add, quantity, toggleWish, setCart };
+  const toggleWish = (id: string) => {
+    if (!user) {
+      setGuestWish((old) => old.includes(id) ? old.filter((value) => value !== id) : [...old, id]);
+      return;
+    }
+    if (favoritesLoading) return;
+
+    const current = accountWish?.userId === user.id ? accountWish.ids : [];
+    const wasSaved = current.includes(id);
+    const next = wasSaved ? current.filter((value) => value !== id) : [...current, id];
+    setAccountWish({ userId: user.id, ids: next });
+    const write = wasSaved
+      ? supabase.from('favorites').delete().eq('user_id', user.id).eq('product_id', id)
+      : supabase.from('favorites').insert({ user_id: user.id, product_id: id });
+    void write.then(({ error }) => {
+      if (!error) return;
+      setAccountWish((saved) => {
+        if (!saved || saved.userId !== user.id) return saved;
+        const ids = wasSaved
+          ? [...new Set([...saved.ids, id])]
+          : saved.ids.filter((value) => value !== id);
+        return { userId: user.id, ids };
+      });
+      toast({
+        title: 'تعذر تحديث المفضلة',
+        description: 'حاول مجدداً بعد التحقق من اتصالك.',
+        variant: 'destructive',
+      });
+    });
+  };
+  return { cart, wish, cartOpen, setCartOpen, checkoutOpen, setCheckoutOpen, add, quantity, toggleWish, setCart, favoritesLoading };
 }
 
 const StoreContext = createContext<ReturnType<typeof useStore> | null>(null);
@@ -88,7 +169,9 @@ function Header() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const { cart, setCartOpen } = useShopState();
-  const { isSignedIn } = useUser();
+  const { user, isLoaded, isSignedIn, signOut } = useAuth();
+  const { toast } = useToast();
+  const displayName = getUserFullName(user);
   const [location, setLocation] = useLocation();
   const search = useSearch();
   const [hash, setHash] = useState(() => window.location.hash);
@@ -96,6 +179,8 @@ function Header() {
   const navRef = useRef<HTMLElement | null>(null);
   const storeMenuRef = useRef<HTMLDivElement | null>(null);
   const storeMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const searchPanelRef = useRef<HTMLDivElement | null>(null);
   const searchButtonRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -125,6 +210,21 @@ function Header() {
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [storeMenuOpen]);
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAccountMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [accountMenuOpen]);
   useEffect(() => {
     if (!mobileStoreOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -208,6 +308,15 @@ function Header() {
     setMobileNav(false);
     setLocation(query ? `/shop?q=${encodeURIComponent(query)}` : '/shop');
   };
+  const handleSignOut = () => {
+    void signOut().then(() => {
+      setAccountMenuOpen(false);
+      setMobileNav(false);
+      setLocation('/');
+    }).catch(() => {
+      toast({ title: 'تعذر تسجيل الخروج', description: 'حاول مرة أخرى.', variant: 'destructive' });
+    });
+  };
   const toggleSearch = () => {
     setSearchOpen((open) => !open);
     setMobileNav(false);
@@ -269,7 +378,19 @@ function Header() {
         </div>
         <div className="flex shrink-0 items-center gap-0.5 text-[#52765B] sm:gap-1">
           <button ref={searchButtonRef} type="button" aria-label={searchOpen ? 'إغلاق البحث' : 'فتح البحث'} aria-expanded={searchOpen} aria-controls="navbar-search-panel" onClick={toggleSearch} className={`grid h-10 w-10 place-items-center rounded-full transition ${searchOpen ? 'bg-[#D5DF79] text-[#52765B]' : 'hover:bg-[#D5DF79]/45'}`}><Search size={19}/></button>
-          <Link href={isSignedIn ? '/account' : '/sign-in'} aria-label="حسابي" className="hidden h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45 sm:grid"><UserRound size={19}/></Link>
+          {isLoaded && isSignedIn ? <div className="relative hidden sm:block" ref={accountMenuRef}>
+            <button type="button" aria-expanded={accountMenuOpen} aria-label={`قائمة حساب ${displayName || 'المستخدم'}`} onClick={() => setAccountMenuOpen((open) => !open)} className="flex h-10 items-center gap-2 rounded-full px-3 text-sm text-[#52765B] transition hover:bg-[#D5DF79]/45">
+              <UserRound size={18}/><span className="hidden max-w-32 truncate md:inline">{displayName || 'حسابي'}</span><ChevronDown size={14} className="hidden md:block"/>
+            </button>
+            {accountMenuOpen && <div className="absolute left-0 top-full z-50 mt-2 w-48 rounded-2xl border border-[#52765B]/10 bg-white p-2 shadow-[0_14px_38px_rgba(49,75,57,0.16)]">
+              <Link href="/account" onClick={() => setAccountMenuOpen(false)} className="block rounded-xl px-3 py-2.5 text-sm text-[#52765B] no-underline hover:bg-[#D5DF79]/45">حسابي</Link>
+              <button type="button" onClick={handleSignOut} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-[#9c604a] transition hover:bg-[#E68A6B]/10"><LogOut size={15}/> تسجيل الخروج</button>
+            </div>}
+          </div> : isLoaded ? <div className="hidden items-center gap-1 sm:flex">
+            <Link href="/sign-in" className="hidden rounded-full px-2 py-2 text-[11px] text-[#52765B] no-underline transition hover:bg-[#D5DF79]/45 md:inline-flex">تسجيل الدخول</Link>
+            <Link href="/sign-up" className="hidden rounded-full bg-[#52765B] px-2.5 py-2 text-[11px] font-semibold text-white no-underline transition hover:bg-[#405e48] md:inline-flex">إنشاء حساب</Link>
+            <Link href="/sign-in" aria-label="تسجيل الدخول" className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45 md:hidden"><UserRound size={19}/></Link>
+          </div> : <span aria-label="جارٍ تحميل الحساب" className="grid h-10 w-10 place-items-center text-[#52765B]"><UserRound size={19}/></span>}
           <button onClick={() => setCartOpen(true)} aria-label="فتح السلة" className="relative grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45"><ShoppingBag size={18}/>{cart.length > 0 && <b className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#E68A6B] px-1 text-[9px] text-white">{cart.reduce((n,l)=>n+l.quantity,0)}</b>}</button>
           <button className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-[#D5DF79]/45 md:hidden" aria-label={mobileNav ? 'إغلاق القائمة' : 'فتح القائمة'} aria-expanded={mobileNav} onClick={() => { setMobileNav(!mobileNav); setMobileStoreOpen(false); }}>{mobileNav ? <X size={20}/> : <Menu size={20}/>}</button>
         </div>
@@ -303,7 +424,13 @@ function Header() {
                ))}
             </div>}
           </div> : <Link onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} key={href} href={href} aria-current={isActive(href) ? 'page' : undefined} className={`mb-1 block rounded-full px-5 py-3 text-sm no-underline last:mb-0 ${isActive(href) ? 'bg-[#D5DF79] font-semibold text-[#52765B]' : 'text-[#52765B] hover:bg-[#D5DF79]/45'}`}>{label}</Link>)}
-          <Link onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} href={isSignedIn ? '/account' : '/sign-in'} className="block rounded-full px-5 py-3 text-sm text-[#52765B] no-underline hover:bg-[#D5DF79]/45">حسابي</Link>
+          {isLoaded && isSignedIn ? <>
+            <Link onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} href="/account" className="block rounded-full px-5 py-3 text-sm font-semibold text-[#52765B] no-underline hover:bg-[#D5DF79]/45">أهلاً، {displayName || 'حسابي'}</Link>
+            <button type="button" onClick={handleSignOut} className="flex w-full items-center gap-2 rounded-full px-5 py-3 text-right text-sm text-[#9c604a] hover:bg-[#E68A6B]/10"><LogOut size={16}/> تسجيل الخروج</button>
+          </> : isLoaded ? <>
+            <Link onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} href="/sign-in" className="block rounded-full px-5 py-3 text-sm text-[#52765B] no-underline hover:bg-[#D5DF79]/45">تسجيل الدخول</Link>
+            <Link onClick={() => { setMobileNav(false); setMobileStoreOpen(false); }} href="/sign-up" className="block rounded-full px-5 py-3 text-sm font-semibold text-[#9c604a] no-underline hover:bg-[#E68A6B]/10">إنشاء حساب</Link>
+          </> : <p className="px-5 py-3 text-sm text-[#777a64]" role="status">جارٍ تحميل الحساب...</p>}
         </nav>}
       </div>
     </header>
@@ -323,7 +450,7 @@ function Footer() {
 }
 
 function ProductCard({ product, showDescription = false }: { product: Product; showDescription?: boolean }) {
-  const { add, wish, toggleWish, setCartOpen } = useShopState();
+  const { add, wish, toggleWish, setCartOpen, favoritesLoading } = useShopState();
   const saved = wish.includes(product.id);
   const offer = isOffer(product);
   const discountPercent = product.oldPrice && product.oldPrice > product.price
@@ -335,7 +462,7 @@ function ProductCard({ product, showDescription = false }: { product: Product; s
         <img src={product.image} alt={product.name} loading="lazy" className="product-image h-full w-full object-cover"/>
       </Link>
       {(discountPercent || product.tag) && <span className={`absolute right-3 top-3 rounded-full px-3 py-1 text-[10px] font-semibold ${offer ? 'bg-[#E68A6B] text-[#1d3025]' : 'bg-[#F2B84B] text-[#3e4c36]'}`}>{discountPercent ? `خصم ${discountPercent}%` : product.tag}</span>}
-      <button onClick={()=>toggleWish(product.id)} aria-label={saved?'إزالة من المفضلة':'أضف للمفضلة'} className={`absolute left-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#F6F0DC]/90 transition ${saved?'text-[#E68A6B]':'text-[#52765B]'}`}><Heart size={17} fill={saved?'currentColor':'none'}/></button>
+      <button disabled={favoritesLoading} onClick={()=>toggleWish(product.id)} aria-label={saved?'إزالة من المفضلة':'أضف للمفضلة'} className={`absolute left-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-[#F6F0DC]/90 transition disabled:cursor-wait disabled:opacity-60 ${saved?'text-[#E68A6B]':'text-[#52765B]'}`}><Heart size={17} fill={saved?'currentColor':'none'}/></button>
     </div>
     <Link href={`/product/${product.id}`} className="mt-3 block text-[11px] text-[#777a64] no-underline">{product.categoryName}</Link>
     <Link href={`/product/${product.id}`} className="mt-1 block text-base font-semibold text-[#344a39] no-underline">{product.name}</Link>
@@ -537,43 +664,23 @@ function ShopPage() {
       void queryClient.invalidateQueries({ queryKey: getGetStorefrontQueryKey() });
     };
 
-    let disposed = false;
-    let removeChannel: (() => void) | undefined;
-
-    void import('@/lib/supabase')
-      .then(({ supabase }) => {
-        const channel = supabase
-          .channel('ghiras-store-products')
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'products' },
-            refreshCatalog,
-          )
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'categories' },
-            refreshCatalog,
-          )
-          .subscribe((status) => {
-            if (status === 'SUBSCRIBED') refreshCatalog();
-          });
-
-        const cleanup = () => {
-          void supabase.removeChannel(channel).catch(() => undefined);
-        };
-        if (disposed) cleanup();
-        else removeChannel = cleanup;
-      })
-      .catch(() => {
-        console.warn(
-          'Supabase live updates are unavailable; periodic catalog refresh remains active.',
-        );
+    const channel = supabase
+      .channel('ghiras-store-products')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'products' },
+        refreshCatalog,
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'categories' },
+        refreshCatalog,
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') refreshCatalog();
       });
 
-    return () => {
-      disposed = true;
-      removeChannel?.();
-    };
+    return () => { void supabase.removeChannel(channel).catch(() => undefined); };
   }, [queryClient]);
   const params = useMemo<ListProductsParams>(()=>({ q:queryText||undefined, category:category||undefined, level:level||undefined, minPrice:minPrice?Number(minPrice):undefined, maxPrice:maxPrice?Number(maxPrice):undefined, sort:sort as ListProductsParams['sort'] }),[queryText,category,level,minPrice,maxPrice,sort]);
   const result = useListProducts(params,{query:{queryKey:getListProductsQueryKey(params),refetchInterval:30000,refetchIntervalInBackground:false}});
@@ -601,7 +708,7 @@ function ShopPage() {
 function ProductPage() {
   const { id = '' } = useParams<{id:string}>();
   const { data:product,isLoading,isError,refetch } = useGetProduct(id,{query:{queryKey:getGetProductQueryKey(id)}});
-  const { add, wish, toggleWish, setCartOpen } = useShopState();
+  const { add, wish, toggleWish, setCartOpen, favoritesLoading } = useShopState();
   const [imageIndex,setImageIndex]=useState(0);
   if(isLoading) return <><Header/><main className="page-wrap grid gap-10 py-12 md:grid-cols-2"><div className="aspect-square animate-pulse rounded-[2rem] bg-[#e9e2d1]"/><div className="animate-pulse space-y-5"><div className="h-4 w-1/3 rounded bg-[#e9e2d1]"/><div className="h-10 w-3/4 rounded bg-[#e9e2d1]"/></div></main><Footer/></>;
   if(isError||!product) return <><Header/><main className="page-wrap py-20"><ErrorPanel retry={()=>refetch()}/></main><Footer/></>;
@@ -616,7 +723,7 @@ function ProductPage() {
          <div className="mt-7 flex flex-wrap items-center gap-3"><span className="text-2xl font-semibold text-[#52765B]">{money(product.price)}</span>{product.oldPrice&&<del className="text-sm text-[#9c9886]">{money(product.oldPrice)}</del>}{discountPercent&&<span className="rounded-full bg-[#E68A6B] px-3 py-1 text-xs font-semibold text-[#314b39]">خصم {discountPercent}%</span>}</div>
         <p className="mt-6 border-y border-[#ded7c3] py-6 text-base leading-8 text-[#68705b]">{product.description}</p>
         <div className="mt-5 flex items-center gap-2 text-sm"><span className={`h-2 w-2 rounded-full ${product.stock>0?'bg-[#52765B]':'bg-[#E68A6B]'}`}/>{product.stock>0?`متوفر — ${product.stock} قطع`:'غير متوفر حالياً'}</div>
-        <div className="mt-7 flex gap-3"><button disabled={product.stock<=0} onClick={()=>{add(product);setCartOpen(true);}} className="flex flex-1 items-center justify-center gap-3 rounded-full bg-[#52765B] px-6 py-4 text-sm font-semibold text-white transition-colors hover:bg-[#405e48] disabled:cursor-not-allowed disabled:bg-[#9aa69a]"><ShoppingBag size={18}/> {product.stock>0?'أضف للسلة':'نفد المخزون'}</button><button onClick={()=>toggleWish(product.id)} aria-label="أضف للمفضلة" className={`grid h-14 w-14 place-items-center rounded-full border border-[#d7d0bc] ${wish.includes(product.id)?'text-[#E68A6B]':'text-[#52765B]'}`}><Heart fill={wish.includes(product.id)?'currentColor':'none'}/></button></div>
+        <div className="mt-7 flex gap-3"><button disabled={product.stock<=0} onClick={()=>{add(product);setCartOpen(true);}} className="flex flex-1 items-center justify-center gap-3 rounded-full bg-[#52765B] px-6 py-4 text-sm font-semibold text-white transition-colors hover:bg-[#405e48] disabled:cursor-not-allowed disabled:bg-[#9aa69a]"><ShoppingBag size={18}/> {product.stock>0?'أضف للسلة':'نفد المخزون'}</button><button disabled={favoritesLoading} onClick={()=>toggleWish(product.id)} aria-label={wish.includes(product.id)?'إزالة من المفضلة':'أضف للمفضلة'} className={`grid h-14 w-14 place-items-center rounded-full border border-[#d7d0bc] disabled:cursor-wait disabled:opacity-60 ${wish.includes(product.id)?'text-[#E68A6B]':'text-[#52765B]'}`}><Heart fill={wish.includes(product.id)?'currentColor':'none'}/></button></div>
         <div className="mt-6 grid grid-cols-2 gap-3 text-xs text-[#68705b]"><span className="flex items-center gap-2 rounded-xl bg-[#eee9d8] p-3"><Truck size={16}/> توصيل لجميع مناطق الكويت</span><span className="flex items-center gap-2 rounded-xl bg-[#eee9d8] p-3"><PackageCheck size={16}/> الدفع عند الاستلام</span></div>
         <div className="mt-9 rounded-2xl bg-[#e8ead2] p-5"><div className="flex items-center gap-2 font-semibold"><Sprout size={17}/> نصيحة غراس</div><p className="mt-2 text-sm leading-7 text-[#68705b]">ابدأ بخطوات صغيرة وراقب نباتك؛ ستخبرك أوراقه بما يحتاجه.</p></div>
       </div>
@@ -684,29 +791,31 @@ function GuideArticlePage() {
 }
 
 function WishlistPage() {
-  const {wish}=useShopState();
+  const {wish,favoritesLoading}=useShopState();
   const products=useListProducts(undefined,{query:{queryKey:getListProductsQueryKey(undefined)}});
   const saved=(products.data||[]).filter(p=>wish.includes(p.id));
-  return <><Header/><main className="page-wrap min-h-[55vh] py-12 md:py-16"><p className="eyebrow mb-3 text-[#E68A6B]">احتفظ بما تحب</p><h1 className="serif text-4xl text-[#314b39] md:text-5xl">قائمة أمنياتك</h1><p className="mt-3 text-sm text-[#777a64]">كل ما أعجبك، في مكان واحد.</p><div className="mt-9">{products.isLoading?<LoadingProducts/>:products.isError?<ErrorPanel retry={()=>products.refetch()}/>:saved.length?<div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-4">{saved.map(p=><ProductCard key={p.id} product={p}/>)}</div>:<div className="rounded-[2rem] bg-[#eee8d7] px-6 py-16 text-center"><Heart className="mx-auto mb-4 text-[#E68A6B]" size={28}/><h2 className="serif text-3xl text-[#314b39]">لا شيء هنا بعد</h2><p className="mt-2 text-sm text-[#777a64]">احفظ المنتجات التي لفتت انتباهك لتعود إليها بسهولة.</p><Link href="/shop" className="mt-6 inline-flex rounded-full bg-[#52765B] px-6 py-3 text-sm text-white no-underline">تصفّح المتجر</Link></div>}</div></main><Footer/></>;
+  return <><Header/><main className="page-wrap min-h-[55vh] py-12 md:py-16"><p className="eyebrow mb-3 text-[#E68A6B]">احتفظ بما تحب</p><h1 className="serif text-4xl text-[#314b39] md:text-5xl">قائمة أمنياتك</h1><p className="mt-3 text-sm text-[#777a64]">كل ما أعجبك، في مكان واحد.</p><div className="mt-9">{products.isLoading||favoritesLoading?<LoadingProducts/>:products.isError?<ErrorPanel retry={()=>products.refetch()}/>:saved.length?<div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-4">{saved.map(p=><ProductCard key={p.id} product={p}/>)}</div>:<div className="rounded-[2rem] bg-[#eee8d7] px-6 py-16 text-center"><Heart className="mx-auto mb-4 text-[#E68A6B]" size={28}/><h2 className="serif text-3xl text-[#314b39]">لا شيء هنا بعد</h2><p className="mt-2 text-sm text-[#777a64]">احفظ المنتجات التي لفتت انتباهك لتعود إليها بسهولة.</p><Link href="/shop" className="mt-6 inline-flex rounded-full bg-[#52765B] px-6 py-3 text-sm text-white no-underline">تصفّح المتجر</Link></div>}</div></main><Footer/></>;
 }
 
 function AccountPage() {
-  const {user,isLoaded}=useUser();
-  const {signOut}=useClerk();
+  const {user,isLoaded,signOut}=useAuth();
+  const {toast}=useToast();
   const orders=useListOrders({query:{queryKey:getListOrdersQueryKey(),enabled:!!user}});
   const [selected,setSelected]=useState<number|null>(null);
   const detail=useGetOrder(selected ?? 0,{query:{queryKey:getGetOrderQueryKey(selected ?? 0),enabled:!!selected}});
+  const fullName=getUserFullName(user);
+  const handleSignOut=()=>{void signOut().catch(()=>toast({title:'تعذر تسجيل الخروج',description:'حاول مرة أخرى.',variant:'destructive'}));};
   if(!isLoaded) return <><Header/><main className="page-wrap py-20"><div className="h-36 animate-pulse rounded-3xl bg-[#e9e2d1]"/></main><Footer/></>;
   if(!user) return <><Header/><main className="page-wrap py-20 text-center"><CircleUserRound className="mx-auto mb-4 text-[#52765B]" size={34}/><h1 className="serif text-4xl">ملفك ينمو هنا</h1><p className="mt-3 text-sm text-[#777a64]">سجّل الدخول لمتابعة طلباتك وبيانات حسابك.</p><Link href="/sign-in" className="mt-6 inline-flex rounded-full bg-[#52765B] px-7 py-3 text-sm text-white no-underline">تسجيل الدخول</Link></main><Footer/></>;
   return <><Header/><main className="page-wrap min-h-[60vh] py-12 md:py-16">
-    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#ded7c3] pb-8"><div><p className="eyebrow mb-2 text-[#E68A6B]">مساحتك في غراس</p><h1 className="serif text-4xl text-[#314b39] md:text-5xl">أهلاً، {user.firstName||'بك'}</h1><p className="mt-2 text-sm text-[#777a64]">{user.primaryEmailAddress?.emailAddress}</p></div><button onClick={()=>signOut({redirectUrl:basePath||'/'})} className="flex items-center gap-2 rounded-full border border-[#d7d0bc] px-5 py-2.5 text-sm text-[#52765B]"><LogOut size={16}/> تسجيل الخروج</button></div>
-    <div className="mt-9 grid gap-8 md:grid-cols-[.7fr_1.3fr]"><aside className="h-fit rounded-3xl bg-[#e8ead2] p-6"><UserRound className="mb-4 text-[#52765B]" size={25}/><h2 className="font-semibold">بيانات الحساب</h2><p className="mt-3 text-sm leading-7 text-[#68705b]">{user.fullName}</p><p className="text-sm text-[#68705b]">{user.primaryEmailAddress?.emailAddress}</p></aside><section><h2 className="serif mb-5 text-3xl text-[#314b39]">سجل الطلبات</h2>{orders.isLoading?<div className="h-40 animate-pulse rounded-3xl bg-[#e9e2d1]"/>:orders.isError?<ErrorPanel retry={()=>orders.refetch()}/>:orders.data?.length?<div className="space-y-3">{orders.data.map(order=><div key={order.id} className="rounded-2xl border border-[#ded7c3] bg-[#f9f5e9] p-5"><button onClick={()=>setSelected(selected===order.id?null:order.id)} className="flex w-full items-center justify-between gap-3 text-right"><div><span className="block font-semibold">طلب رقم {order.id}</span><span className="mt-1 block text-xs text-[#777a64]">{new Date(order.createdAt).toLocaleDateString('ar-KW')} · {order.items.length} منتجات</span></div><div className="flex items-center gap-3"><span className="text-sm font-semibold text-[#52765B]">{money(order.total)}</span><ChevronDown size={17}/></div></button>{selected===order.id&&<div className="mt-4 border-t border-[#ded7c3] pt-4 text-sm">{detail.isLoading?<p>جارٍ تحميل تفاصيل الطلب...</p>:detail.isError?<p className="text-[#9c604a]">تعذر تحميل التفاصيل.</p>:detail.data&&<><p className="mb-3 text-[#68705b]">الحالة: {orderStatusLabel(detail.data.status)}</p>{detail.data.items.map(item=><div key={item.productId} className="flex justify-between py-2"><span>{item.name} × {item.quantity}</span><span>{money(item.unitPrice*item.quantity)}</span></div>)}<p className="mt-3 border-t border-[#ded7c3] pt-3 font-semibold">قيمة المنتجات: {money(detail.data.total)}</p></>}</div>}</div>)}</div>:<div className="rounded-3xl bg-[#eee8d7] p-10 text-center"><PackageCheck className="mx-auto mb-3 text-[#52765B]"/><p className="font-semibold">لا توجد طلبات بعد</p><p className="mt-2 text-sm text-[#777a64]">ستجد طلباتك هنا بعد أول جولة تسوق.</p><Link href="/shop" className="mt-5 inline-flex text-sm text-[#52765B] no-underline">تسوّق الآن <ArrowLeft size={15}/></Link></div>}</section></div>
+    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#ded7c3] pb-8"><div><p className="eyebrow mb-2 text-[#E68A6B]">مساحتك في غراس</p><h1 className="serif text-4xl text-[#314b39] md:text-5xl">أهلاً، {fullName||'بك'}</h1><p className="mt-2 text-sm text-[#777a64]">{user.email}</p></div><button onClick={handleSignOut} className="flex items-center gap-2 rounded-full border border-[#d7d0bc] px-5 py-2.5 text-sm text-[#52765B]"><LogOut size={16}/> تسجيل الخروج</button></div>
+    <div className="mt-9 grid gap-8 md:grid-cols-[.7fr_1.3fr]"><aside className="h-fit rounded-3xl bg-[#e8ead2] p-6"><UserRound className="mb-4 text-[#52765B]" size={25}/><h2 className="font-semibold">بيانات الحساب</h2><p className="mt-3 text-sm leading-7 text-[#68705b]">{fullName}</p><p className="text-sm text-[#68705b]">{user.email}</p></aside><section><h2 className="serif mb-5 text-3xl text-[#314b39]">سجل الطلبات</h2>{orders.isLoading?<div className="h-40 animate-pulse rounded-3xl bg-[#e9e2d1]"/>:orders.isError?<ErrorPanel retry={()=>orders.refetch()}/>:orders.data?.length?<div className="space-y-3">{orders.data.map(order=><div key={order.id} className="rounded-2xl border border-[#ded7c3] bg-[#f9f5e9] p-5"><button onClick={()=>setSelected(selected===order.id?null:order.id)} className="flex w-full items-center justify-between gap-3 text-right"><div><span className="block font-semibold">طلب رقم {order.id}</span><span className="mt-1 block text-xs text-[#777a64]">{new Date(order.createdAt).toLocaleDateString('ar-KW')} · {order.items.length} منتجات</span></div><div className="flex items-center gap-3"><span className="text-sm font-semibold text-[#52765B]">{money(order.total)}</span><ChevronDown size={17}/></div></button>{selected===order.id&&<div className="mt-4 border-t border-[#ded7c3] pt-4 text-sm">{detail.isLoading?<p>جارٍ تحميل تفاصيل الطلب...</p>:detail.isError?<p className="text-[#9c604a]">تعذر تحميل التفاصيل.</p>:detail.data&&<><p className="mb-3 text-[#68705b]">الحالة: {orderStatusLabel(detail.data.status)}</p>{detail.data.items.map(item=><div key={item.productId} className="flex justify-between py-2"><span>{item.name} × {item.quantity}</span><span>{money(item.unitPrice*item.quantity)}</span></div>)}<p className="mt-3 border-t border-[#ded7c3] pt-3 font-semibold">قيمة المنتجات: {money(detail.data.total)}</p></>}</div>}</div>)}</div>:<div className="rounded-3xl bg-[#eee8d7] p-10 text-center"><PackageCheck className="mx-auto mb-3 text-[#52765B]"/><p className="font-semibold">لا توجد طلبات بعد</p><p className="mt-2 text-sm text-[#777a64]">ستجد طلباتك هنا بعد أول جولة تسوق.</p><Link href="/shop" className="mt-5 inline-flex text-sm text-[#52765B] no-underline">تسوّق الآن <ArrowLeft size={15}/></Link></div>}</section></div>
   </main><Footer/></>;
 }
 
 function CartAndCheckout() {
   const {cart,cartOpen,setCartOpen,checkoutOpen,setCheckoutOpen,quantity,setCart}=useShopState();
-  const {isLoaded,isSignedIn,user}=useUser();
+  const {isLoaded,isSignedIn,user}=useAuth();
   const createOrder=useCreateOrder();
   const client=useQueryClient();
   const [location,setLocation]=useLocation();
@@ -741,8 +850,8 @@ function CartAndCheckout() {
       {cart.length>0&&<div className="border-t border-[#ded7c3] pt-5"><div className="mb-1 flex justify-between text-sm"><span>قيمة المنتجات</span><b className="text-[#52765B]">{money(total)}</b></div><p className="mb-4 text-xs text-[#777a64]">تُؤكد رسوم التوصيل بعد إرسال الطلب.</p><button onClick={()=>{setCartOpen(false);setCheckoutOpen(true)}} className="w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC]">متابعة إلى إتمام الطلب</button><p className="mt-3 text-center text-xs text-[#777a64]">الدفع نقداً عند الاستلام · التوصيل داخل الكويت</p></div>}</aside></div>}
     {checkoutOpen&&<div className="fixed inset-0 z-[60] grid place-items-center overflow-y-auto bg-[#1d3025]/45 p-4" onMouseDown={e=>{if(e.target===e.currentTarget)setCheckoutOpen(false)}}><section className="my-6 w-full max-w-[650px] rounded-[2rem] bg-[#FCFBF7] p-6 md:p-9" dir="rtl"><div className="flex items-center justify-between border-b border-[#ded7c3] pb-4"><div><p className="eyebrow text-[#E68A6B]">خطوة أخيرة</p><h2 className="serif mt-1 text-3xl">إتمام الطلب</h2></div><button aria-label="إغلاق" onClick={()=>setCheckoutOpen(false)}><X/></button></div>
         {success?<div className="py-10 text-center"><Check className="mx-auto mb-4 rounded-full bg-[#D5DF79] p-2 text-[#314b39]" size={48}/><h3 className="serif text-3xl">شكراً لطلبك</h3><p className="mt-2 text-sm text-[#777a64]">رقم طلبك {success.id} · قيمة المنتجات {money(success.total)}</p><p className="mx-auto mt-3 max-w-md text-sm leading-7 text-[#68705b]">{success.confirmationEmailStatus==='sent'?'أرسلنا رسالة تأكيد الطلب إلى بريدك الإلكتروني.':'تم حفظ طلبك، لكن تعذر إرسال رسالة التأكيد بالبريد حالياً.'}</p></div>:<>
-          {!isLoaded?<div className="mt-5 rounded-2xl bg-[#f6f0dc] p-5 text-center text-sm text-[#68705b]" role="status">جارٍ تحميل خيارات الحساب...</div>:isSignedIn?<div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#e9e7d2] p-4 text-sm"><span className="font-semibold text-[#314b39]">المتابعة بحسابك</span><span className="text-[#68705b]" dir="ltr">{user?.primaryEmailAddress?.emailAddress}</span></div>:<div className="mt-5 rounded-2xl border border-[#ded7c3] bg-[#f8f5eb] p-4"><p className="text-sm font-semibold text-[#314b39]">اختر طريقة إتمام الطلب</p>{checkoutMode==='guest'?<div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-xs leading-6 text-[#68705b]">تتابع كضيف، ويمكنك تسجيل الدخول أو إنشاء حساب بدلاً من ذلك.</p><button type="button" onClick={()=>setCheckoutMode('choice')} className="text-xs font-semibold text-[#52765B] underline underline-offset-4">تغيير الطريقة</button></div>:<div className="mt-3 grid gap-2 sm:grid-cols-3"><button type="button" onClick={()=>setCheckoutMode('guest')} className="rounded-xl bg-[#52765B] px-3 py-3 text-sm font-semibold text-white transition hover:bg-[#405e48]">المتابعة كضيف</button><Link href="/sign-in?resumeCheckout=1" onClick={beginAuthentication} className="rounded-xl border border-[#52765B] px-3 py-3 text-center text-sm font-semibold text-[#52765B] no-underline transition hover:bg-[#e9e7d2]">تسجيل الدخول</Link><Link href="/sign-up?resumeCheckout=1" onClick={beginAuthentication} className="rounded-xl border border-[#d8a08c] px-3 py-3 text-center text-sm font-semibold text-[#9c604a] no-underline transition hover:bg-[#fbede7]">إنشاء حساب</Link></div>}{checkoutMode==='guest'&&<div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs"><Link href="/sign-in?resumeCheckout=1" onClick={beginAuthentication} className="text-[#52765B] underline underline-offset-4">تسجيل الدخول</Link><Link href="/sign-up?resumeCheckout=1" onClick={beginAuthentication} className="text-[#9c604a] underline underline-offset-4">إنشاء حساب جديد</Link></div>}</div>}
-          {showCheckoutForm&&<form onSubmit={submit} className="mt-5"><div className="mb-5 rounded-2xl bg-[#e9e7d2] p-4"><div className="flex justify-between text-sm"><span>عدد المنتجات: {cart.reduce((n,l)=>n+l.quantity,0)}</span><b>{money(total)}</b></div><p className="mt-2 text-xs text-[#68705b]">قيمة المنتجات قبل رسوم التوصيل · الدفع نقداً عند الاستلام فقط</p></div><div className="grid gap-4 sm:grid-cols-2">{[['customerName','الاسم الكامل','text'],['email','البريد الإلكتروني','email'],['phone','رقم الهاتف','tel'],['city','المدينة','text']].map(([name,label,type])=><label key={name} className="text-xs font-semibold">{label}<input required name={name} type={type} defaultValue={name==='customerName'?user?.fullName||'':name==='email'?user?.primaryEmailAddress?.emailAddress||'':undefined} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>)}</div><label className="mt-4 block text-xs font-semibold">العنوان بالتفصيل<textarea required name="address" minLength={5} rows={3} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label><label className="mt-4 block text-xs font-semibold">ملاحظات (اختياري)<textarea name="notes" rows={2} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>{error&&<p role="alert" className="mt-4 text-sm text-[#b45c45]">{error}</p>}<button disabled={createOrder.isPending||cart.length===0} className="mt-6 w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC] disabled:opacity-60">{createOrder.isPending?'جارٍ تأكيد الطلب...':'تأكيد الطلب'}</button></form>}
+           {!isLoaded?<div className="mt-5 rounded-2xl bg-[#f6f0dc] p-5 text-center text-sm text-[#68705b]" role="status">جارٍ تحميل خيارات الحساب...</div>:isSignedIn?<div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#e9e7d2] p-4 text-sm"><span className="font-semibold text-[#314b39]">المتابعة بحسابك</span><span className="text-[#68705b]" dir="ltr">{user?.email}</span></div>:<div className="mt-5 rounded-2xl border border-[#ded7c3] bg-[#f8f5eb] p-4"><p className="text-sm font-semibold text-[#314b39]">اختر طريقة إتمام الطلب</p>{checkoutMode==='guest'?<div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-xs leading-6 text-[#68705b]">تتابع كضيف، ويمكنك تسجيل الدخول أو إنشاء حساب بدلاً من ذلك.</p><button type="button" onClick={()=>setCheckoutMode('choice')} className="text-xs font-semibold text-[#52765B] underline underline-offset-4">تغيير الطريقة</button></div>:<div className="mt-3 grid gap-2 sm:grid-cols-3"><button type="button" onClick={()=>setCheckoutMode('guest')} className="rounded-xl bg-[#52765B] px-3 py-3 text-sm font-semibold text-white transition hover:bg-[#405e48]">المتابعة كضيف</button><Link href="/sign-in?resumeCheckout=1" onClick={beginAuthentication} className="rounded-xl border border-[#52765B] px-3 py-3 text-center text-sm font-semibold text-[#52765B] no-underline transition hover:bg-[#e9e7d2]">تسجيل الدخول</Link><Link href="/sign-up?resumeCheckout=1" onClick={beginAuthentication} className="rounded-xl border border-[#d8a08c] px-3 py-3 text-center text-sm font-semibold text-[#9c604a] no-underline transition hover:bg-[#fbede7]">إنشاء حساب</Link></div>}{checkoutMode==='guest'&&<div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs"><Link href="/sign-in?resumeCheckout=1" onClick={beginAuthentication} className="text-[#52765B] underline underline-offset-4">تسجيل الدخول</Link><Link href="/sign-up?resumeCheckout=1" onClick={beginAuthentication} className="text-[#9c604a] underline underline-offset-4">إنشاء حساب جديد</Link></div>}</div>}
+           {showCheckoutForm&&<form onSubmit={submit} className="mt-5"><div className="mb-5 rounded-2xl bg-[#e9e7d2] p-4"><div className="flex justify-between text-sm"><span>عدد المنتجات: {cart.reduce((n,l)=>n+l.quantity,0)}</span><b>{money(total)}</b></div><p className="mt-2 text-xs text-[#68705b]">قيمة المنتجات قبل رسوم التوصيل · الدفع نقداً عند الاستلام فقط</p></div><div className="grid gap-4 sm:grid-cols-2">{[['customerName','الاسم الكامل','text'],['email','البريد الإلكتروني','email'],['phone','رقم الهاتف','tel'],['city','المدينة','text']].map(([name,label,type])=><label key={name} className="text-xs font-semibold">{label}<input required name={name} type={type} defaultValue={name==='customerName'?getUserFullName(user):name==='email'?user?.email||'':undefined} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>)}</div><label className="mt-4 block text-xs font-semibold">العنوان بالتفصيل<textarea required name="address" minLength={5} rows={3} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label><label className="mt-4 block text-xs font-semibold">ملاحظات (اختياري)<textarea name="notes" rows={2} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>{error&&<p role="alert" className="mt-4 text-sm text-[#b45c45]">{error}</p>}<button disabled={createOrder.isPending||cart.length===0} className="mt-6 w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC] disabled:opacity-60">{createOrder.isPending?'جارٍ تأكيد الطلب...':'تأكيد الطلب'}</button></form>}
         </>}
     </section></div>}
   </>;
@@ -751,14 +860,61 @@ function CartAndCheckout() {
 function SignInPage() {
   const resumeCheckout=new URLSearchParams(useSearch()).get('resumeCheckout')==='1';
   const resumeQuery=resumeCheckout?'?resumeCheckout=1':'';
-  return <div className="auth-bg flex min-h-[100dvh] flex-col items-center justify-center px-4 py-10"><Link href="/" className="serif mb-6 text-4xl text-[#52765B] no-underline">غراس</Link><p className="mb-5 text-sm text-[#68705b]">مرحباً بعودتك إلى مساحتك الخضراء</p><SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up${resumeQuery}`} forceRedirectUrl={resumeCheckout?checkoutReturnUrl:undefined}/></div>;
+  const [location,setLocation]=useLocation();
+  const {user,isLoaded}=useAuth();
+  const [email,setEmail]=useState('');
+  const [password,setPassword]=useState('');
+  const [error,setError]=useState('');
+  const [submitting,setSubmitting]=useState(false);
+  useEffect(()=>{if(isLoaded&&user)setLocation(resumeCheckout?'/?resumeCheckout=1':'/account');},[isLoaded,resumeCheckout,setLocation,user]);
+  const submit=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();setError('');setSubmitting(true);
+    try {
+      const {error:authError}=await supabase.auth.signInWithPassword({email:email.trim(),password});
+      if(authError){setError('تعذر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.');return;}
+      setLocation(resumeCheckout?'/?resumeCheckout=1':'/account');
+    } catch {
+      setError('تعذر الاتصال بخدمة تسجيل الدخول. حاول مرة أخرى.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  return <div className="auth-bg flex min-h-[100dvh] flex-col items-center justify-center px-4 py-10" dir="rtl"><Link href="/" className="serif mb-6 text-4xl text-[#52765B] no-underline">غراس</Link><p className="mb-5 text-sm text-[#68705b]">مرحباً بعودتك إلى مساحتك الخضراء</p><section className="w-full max-w-[440px] rounded-[1.5rem] border border-[#ded7c3] bg-[#FCFBF7] p-6 shadow-[0_12px_34px_rgba(49,75,57,0.08)] sm:p-8"><h1 className="serif text-2xl text-[#314b39]">تسجيل الدخول</h1><form onSubmit={submit} className="mt-6 space-y-4"><label className="block text-sm font-medium text-[#314b39]">البريد الإلكتروني<input required type="email" autoComplete="email" value={email} onChange={event=>setEmail(event.target.value)} className="mt-2 w-full rounded-xl border border-[#ded7c3] bg-[#fbf7e9] px-4 py-3 text-sm outline-none focus:border-[#52765B]"/></label><label className="block text-sm font-medium text-[#314b39]">كلمة المرور<input required type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)} className="mt-2 w-full rounded-xl border border-[#ded7c3] bg-[#fbf7e9] px-4 py-3 text-sm outline-none focus:border-[#52765B]"/></label>{error&&<p role="alert" className="text-sm text-[#b45c45]">{error}</p>}<button disabled={submitting} className="w-full rounded-full bg-[#52765B] py-3.5 text-sm font-semibold text-white transition hover:bg-[#405e48] disabled:opacity-60">{submitting?'جارٍ تسجيل الدخول...':'تسجيل الدخول'}</button></form><p className="mt-5 text-center text-sm text-[#68705b]">ليس لديك حساب؟ <Link href={`/sign-up${resumeQuery}`} className="font-semibold text-[#52765B] underline underline-offset-4">إنشاء حساب</Link></p></section></div>;
 }
 function SignUpPage() {
   const resumeCheckout=new URLSearchParams(useSearch()).get('resumeCheckout')==='1';
   const resumeQuery=resumeCheckout?'?resumeCheckout=1':'';
-  return <div className="auth-bg flex min-h-[100dvh] flex-col items-center justify-center px-4 py-10"><Link href="/" className="serif mb-6 text-4xl text-[#52765B] no-underline">غراس</Link><p className="mb-5 text-sm text-[#68705b]">ابدأ رحلتك الصغيرة مع غراس</p><SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in${resumeQuery}`} forceRedirectUrl={resumeCheckout?checkoutReturnUrl:undefined}/></div>;
+  const [location,setLocation]=useLocation();
+  const {user,isLoaded}=useAuth();
+  const [fullName,setFullName]=useState('');
+  const [email,setEmail]=useState('');
+  const [password,setPassword]=useState('');
+  const [error,setError]=useState('');
+  const [confirmationSent,setConfirmationSent]=useState(false);
+  const [submitting,setSubmitting]=useState(false);
+  useEffect(()=>{if(isLoaded&&user)setLocation(resumeCheckout?'/?resumeCheckout=1':'/account');},[isLoaded,resumeCheckout,setLocation,user]);
+  const submit=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();setError('');setConfirmationSent(false);setSubmitting(true);
+    try {
+      const confirmationPath=resumeCheckout?`${basePath}/?resumeCheckout=1`:`${basePath}/account`;
+      const emailRedirectTo=new URL(confirmationPath,window.location.origin).toString();
+      const {data,error:authError}=await supabase.auth.signUp({
+        email:email.trim(),
+        password,
+        options:{data:{full_name:fullName.trim()},emailRedirectTo},
+      });
+      if(authError){setError('تعذر إنشاء الحساب. تحقق من البيانات وحاول مرة أخرى.');return;}
+      if(data.session){setLocation(resumeCheckout?'/?resumeCheckout=1':'/account');return;}
+      setConfirmationSent(true);
+    } catch {
+      setError('تعذر الاتصال بخدمة إنشاء الحساب. حاول مرة أخرى.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  return <div className="auth-bg flex min-h-[100dvh] flex-col items-center justify-center px-4 py-10" dir="rtl"><Link href="/" className="serif mb-6 text-4xl text-[#52765B] no-underline">غراس</Link><p className="mb-5 text-sm text-[#68705b]">ابدأ رحلتك الصغيرة مع غراس</p><section className="w-full max-w-[440px] rounded-[1.5rem] border border-[#ded7c3] bg-[#FCFBF7] p-6 shadow-[0_12px_34px_rgba(49,75,57,0.08)] sm:p-8"><h1 className="serif text-2xl text-[#314b39]">إنشاء حساب</h1>{confirmationSent?<div className="mt-6 rounded-2xl bg-[#e8ead2] p-5 text-sm leading-7 text-[#314b39]" role="status">أرسلنا رسالة تأكيد إلى بريدك الإلكتروني. افتح الرابط لإكمال إنشاء الحساب.</div>:<form onSubmit={submit} className="mt-6 space-y-4"><label className="block text-sm font-medium text-[#314b39]">الاسم الكامل<input required minLength={2} autoComplete="name" value={fullName} onChange={event=>setFullName(event.target.value)} className="mt-2 w-full rounded-xl border border-[#ded7c3] bg-[#fbf7e9] px-4 py-3 text-sm outline-none focus:border-[#52765B]"/></label><label className="block text-sm font-medium text-[#314b39]">البريد الإلكتروني<input required type="email" autoComplete="email" value={email} onChange={event=>setEmail(event.target.value)} className="mt-2 w-full rounded-xl border border-[#ded7c3] bg-[#fbf7e9] px-4 py-3 text-sm outline-none focus:border-[#52765B]"/></label><label className="block text-sm font-medium text-[#314b39]">كلمة المرور<input required minLength={8} type="password" autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)} className="mt-2 w-full rounded-xl border border-[#ded7c3] bg-[#fbf7e9] px-4 py-3 text-sm outline-none focus:border-[#52765B]"/><span className="mt-1 block text-xs font-normal text-[#777a64]">استخدم 8 أحرف على الأقل.</span></label>{error&&<p role="alert" className="text-sm text-[#b45c45]">{error}</p>}<button disabled={submitting} className="w-full rounded-full bg-[#52765B] py-3.5 text-sm font-semibold text-white transition hover:bg-[#405e48] disabled:opacity-60">{submitting?'جارٍ إنشاء الحساب...':'إنشاء حساب'}</button></form>}<p className="mt-5 text-center text-sm text-[#68705b]">لديك حساب؟ <Link href={`/sign-in${resumeQuery}`} className="font-semibold text-[#52765B] underline underline-offset-4">تسجيل الدخول</Link></p></section></div>;
 }
-function ProtectedAccount() { const {isLoaded,isSignedIn}=useUser(); if(!isLoaded)return <div className="min-h-[60vh] animate-pulse bg-[#eee8d7]"/>; return isSignedIn?<AccountPage/>:<SignInPrompt/>; }
+function ProtectedAccount() { const {isLoaded,isSignedIn}=useAuth(); if(!isLoaded)return <div className="min-h-[60vh] animate-pulse bg-[#eee8d7]"/>; return isSignedIn?<AccountPage/>:<SignInPrompt/>; }
 function SignInPrompt(){return <><Header/><main className="page-wrap py-24 text-center"><h1 className="serif text-4xl">هذه المساحة لك</h1><p className="mt-3 text-sm text-[#777a64]">سجّل الدخول للاطلاع على طلباتك.</p><Link href="/sign-in" className="mt-6 inline-flex rounded-full bg-[#52765B] px-6 py-3 text-sm text-white no-underline">تسجيل الدخول</Link></main><Footer/></>}
 
 function HomeRedirect(){return <HomePage/>;}
@@ -776,37 +932,10 @@ function RouterContent(){
     <Route component={NotFound}/>
   </Switch><CartAndCheckout/></StoreProvider></ErrorBoundary>;
 }
-function ClerkRoutes(){
-  const [,setLocation]=useLocation();
-  return <ClerkProvider publishableKey={clerkPubKey} proxyUrl={clerkProxyUrl} appearance={{
-    options:{logoPlacement:'inside',logoLinkUrl:basePath||'/',logoImageUrl:`${window.location.origin}${basePath}/logo.svg`},
-    variables:{colorPrimary:'#52765B',colorForeground:'#314b39',colorMutedForeground:'#68705b',colorDanger:'#b95e48',colorBackground:'#FCFBF7',colorInput:'#fbf7e9',colorInputForeground:'#314b39',colorNeutral:'#314b39',fontFamily:"'IBM Plex Sans Arabic', sans-serif",borderRadius:'1rem'},
-    elements:{rootBox:'w-full flex justify-center',cardBox:'bg-[#FCFBF7] rounded-[1.5rem] w-[440px] max-w-full overflow-hidden',card:'!shadow-none !border border-[#ded7c3] !bg-transparent',footer:'!shadow-none !bg-transparent',headerTitle:'text-[#314b39]',headerSubtitle:'text-[#68705b]',formFieldLabel:'text-[#314b39]',formFieldInput:'bg-[#fbf7e9] border-[#ded7c3]',formButtonPrimary:'bg-[#52765B] hover:bg-[#405e48]',footerActionLink:'text-[#52765B]',footerActionText:'text-[#68705b]'}
-   }} signInUrl={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`}
-  localization={ghirasClerkLocalization}
-  routerPush={to=>setLocation(stripBase(to))} routerReplace={to=>setLocation(stripBase(to),{replace:true})}>
-    <div dir="rtl" className="min-h-[100dvh]">
-      <ClerkQueryClientCacheInvalidator/>
-      <RouterContent/>
-    </div>
-  </ClerkProvider>;
-}
-function ClerkQueryClientCacheInvalidator(){
-  const {addListener}=useClerk();
-  const client=useQueryClient();
-  const previousUserId=useRef<string|null|undefined>(undefined);
-  useEffect(()=>{
-    const unsubscribe=addListener(({user})=>{
-      const userId=user?.id??null;
-      if(previousUserId.current!==undefined&&previousUserId.current!==userId)client.clear();
-      previousUserId.current=userId;
-    });
-    return unsubscribe;
-  },[addListener,client]);
-  return null;
+function AuthenticatedRoutes(){
+  return <SupabaseAuthProvider><div dir="rtl" className="min-h-[100dvh]"><RouterContent/></div></SupabaseAuthProvider>;
 }
 function App(){
-  if(!clerkPubKey) return <div className="grid min-h-[100dvh] place-items-center bg-[#FCFBF7] p-6 text-center" dir="rtl"><div><p className="serif text-4xl text-[#52765B]">غراس</p><p className="mt-3 text-sm text-[#68705b]">تعذر تحميل إعداد تسجيل الدخول. يرجى المحاولة لاحقاً.</p></div></div>;
-  return <QueryClientProvider client={queryClient}><TooltipProvider><WouterRouter base={basePath}><ClerkRoutes/></WouterRouter><Toaster/></TooltipProvider></QueryClientProvider>;
+  return <QueryClientProvider client={queryClient}><TooltipProvider><WouterRouter base={basePath}><AuthenticatedRoutes/></WouterRouter><Toaster/></TooltipProvider></QueryClientProvider>;
 }
 export default App;

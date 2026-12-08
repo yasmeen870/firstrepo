@@ -54,6 +54,10 @@ const realtimeUrl = new URL(
   "../../supabase/migrations/20261208_realtime_catalog.sql",
   import.meta.url,
 );
+const authRlsUrl = new URL(
+  "../../supabase/migrations/20261208_auth_favorites_orders.sql",
+  import.meta.url,
+);
 
 function requireConnectionString(name: string): string {
   const value = process.env[name]?.trim();
@@ -79,6 +83,7 @@ async function main(): Promise<void> {
     ) as CatalogSeed;
     const rlsSql = await readFile(rlsUrl, "utf8");
     const realtimeSql = await readFile(realtimeUrl, "utf8");
+    const authRlsSql = await readFile(authRlsUrl, "utf8");
     const { rows: legacyOrders } = await legacyPool.query<LegacyOrder>(
       `SELECT id, user_id, customer_name, email, phone, city, address, notes,
               payment_method, status, items, total, created_at
@@ -181,6 +186,7 @@ async function main(): Promise<void> {
       );
       await supabasePool.query(rlsSql);
       await supabasePool.query(realtimeSql);
+      await supabasePool.query(authRlsSql);
       await supabasePool.query("COMMIT");
     } catch (error) {
       await supabasePool.query("ROLLBACK");
@@ -195,6 +201,7 @@ async function main(): Promise<void> {
         legacyOrdersFound: legacyOrders.length,
         legacyOrdersCopied: copiedOrders,
         rlsConfigured: true,
+        authFavoritesConfigured: true,
         realtimeCatalogEnabled: true,
       }),
     );

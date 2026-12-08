@@ -75,8 +75,6 @@
     "zod": "catalog:"
   },
   "dependencies": {
-    "@clerk/localizations": "^4.28.0",
-    "@clerk/react": "^6.19.7",
     "@supabase/supabase-js": "^2.120.0"
   }
 }

@@ -19,7 +19,8 @@ CREATE POLICY products_public_read
   TO anon, authenticated
   USING (true);
 
--- Customer profiles and orders stay server-only. The API enforces Clerk ownership.
+-- Customer profiles stay server-only. Order reads are granted to Supabase Auth
+-- owners by the following auth_favorites_orders_rls migration.
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.users, public.orders FROM anon, authenticated;

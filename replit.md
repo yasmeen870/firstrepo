@@ -29,14 +29,14 @@
 - `artifacts/api-server/src/lib/catalog-store.ts` — Supabase-backed product and storefront reads
 - `supabase/seed/catalog.json` — initial catalog snapshot
 - `artifacts/api-server/src/routes` — catalog and order API routes
-- `lib/db/src/schema` — Supabase categories, products, Clerk-linked user profiles, and orders
+- `lib/db/src/schema` — Supabase categories, products, user profiles, and orders
 - `supabase/migrations` — Supabase Row Level Security policies
 - `lib/api-spec/openapi.yaml` — source of truth for API contracts
 
 ## Architecture decisions
 
-- Clerk handles customer accounts; guests can also place orders.
-- Clerk remains the identity provider; private profiles and orders are accessible only through the authenticated API. Public Supabase access is read-only for products and categories.
+- Supabase Auth handles customer accounts; guests can also place orders.
+- Supabase Auth IDs own favorites and order history. RLS limits direct favorite access and order reads to the authenticated owner; the API verifies Supabase access tokens for checkout and order details.
 - The shop page listens for Supabase changes to products and categories, then refreshes its existing filtered queries; polling provides a fallback if the live connection drops.
 - The browser receives only the Supabase URL and publishable key. The PostgreSQL connection string stays server-side.
 - Checkout currently supports cash on delivery. Delivery charges are confirmed after submission.
@@ -44,7 +44,7 @@
 
 ## Product
 
-- Browse and filter products by category, price, and experience level; save favorites and cart items locally.
+- Browse and filter products by category, price, and experience level; save favorites to Supabase for signed-in users and locally for guests.
 - Submit orders in Kuwaiti dinars, then view authenticated order history and details.
 - Read short Arabic growing guides and use the store on desktop, tablet, or mobile.
 
