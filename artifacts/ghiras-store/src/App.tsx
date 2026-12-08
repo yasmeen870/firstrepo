@@ -1011,8 +1011,9 @@ function CartAndCheckout() {
   const search=useSearch();
   const total=cart.reduce((sum,line)=>sum+line.product.price*line.quantity,0);
   const firstOrderEligible=isSignedIn&&priorOrders.isSuccess&&(priorOrders.data?.length||0)===0;
-  const discountPreview=firstOrderEligible?Number((total*0.3).toFixed(3)):0;
-  const finalPreview=Number((total-discountPreview).toFixed(3));
+  const roundedTotal=Number(total.toFixed(3));
+  const discountPreview=firstOrderEligible?Math.round(Math.round(roundedTotal*1000)*30/100)/1000:0;
+  const finalPreview=Number((roundedTotal-discountPreview).toFixed(3));
   const [error,setError]=useState('');
   const [success,setSuccess]=useState<Order|null>(null);
   const [checkoutMode,setCheckoutMode]=useState<'choice'|'guest'|'account'>('choice');
@@ -1020,14 +1021,21 @@ function CartAndCheckout() {
     if(isLoaded)setCheckoutMode(isSignedIn?'account':'choice');
   },[isLoaded,isSignedIn]);
   useEffect(()=>{
-    if(location!=='/'||new URLSearchParams(search).get('resumeCheckout')!=='1')return;
+    if(cart.length>0)setSuccess(null);
+  },[cart.length]);
+  useEffect(()=>{
+    const params=new URLSearchParams(search);
+    if(location!=='/'||params.get('resumeCheckout')!=='1')return;
+    setSuccess(null);
     setCheckoutOpen(true);
     setCartOpen(false);
-    setLocation('/',{replace:true});
+    params.delete('resumeCheckout');
+    const remainingQuery=params.toString();
+    setLocation(remainingQuery?`/?${remainingQuery}`:'/',{replace:true});
   },[location,search,setCheckoutOpen,setCartOpen,setLocation]);
   const beginAuthentication=()=>{setCheckoutOpen(false);setCartOpen(false);};
   const submit=(event:FormEvent<HTMLFormElement>)=>{
-    event.preventDefault();setError('');
+    event.preventDefault();setError('');setSuccess(null);
     const form=new FormData(event.currentTarget);
     createOrder.mutate({data:{
       customerName:String(form.get('customerName')),email:String(form.get('email')),phone:String(form.get('phone')),
@@ -1121,7 +1129,7 @@ function SignUpPage() {
         return;
       }
       syncSession(result.session);
-      setLocation('/?welcome=signup');
+      setLocation(resumeCheckout?'/?welcome=signup&resumeCheckout=1':'/?welcome=signup');
     } catch (authError) {
       console.error('[Supabase Auth] Sign-up or session persistence failed',authError);
       setError(`تعذر إنشاء الحساب: ${authExceptionMessage(authError)}`);

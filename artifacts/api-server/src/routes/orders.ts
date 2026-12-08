@@ -15,6 +15,7 @@ import {
   type StoredOrderItem,
 } from "@workspace/db";
 import { getCatalog } from "../lib/catalog-store";
+import { calculateOrderTotals, getOrderUserId } from "../lib/order-pricing";
 import { getRequestAuth } from "../lib/supabase-auth";
 import {
   buildCustomerOrderEmail,
@@ -96,8 +97,7 @@ router.post("/orders", async (req, res): Promise<void> => {
       .reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
       .toFixed(3),
   );
-  const userId =
-    requestAuth.kind === "authenticated" ? requestAuth.user.id : null;
+  const userId = getOrderUserId(requestAuth);
 
   const result = await db.transaction(async (tx) => {
     if (userId) {
@@ -112,11 +112,8 @@ router.post("/orders", async (req, res): Promise<void> => {
           .where(eq(ordersTable.userId, userId))
           .limit(1)
       : [];
-    const discountAmount =
-      userId && priorOrders.length === 0
-        ? Number((originalTotal * 0.3).toFixed(3))
-        : 0;
-    const finalTotal = Number((originalTotal - discountAmount).toFixed(3));
+    const { originalTotal: roundedOriginalTotal, discountAmount, finalTotal } =
+      calculateOrderTotals(originalTotal, userId, priorOrders.length > 0);
 
     if (userId) {
       await tx
@@ -150,7 +147,7 @@ router.post("/orders", async (req, res): Promise<void> => {
         status: "received",
         items: orderItems,
         total: finalTotal,
-        originalTotal,
+        originalTotal: roundedOriginalTotal,
         discountAmount,
         finalTotal,
       })
