@@ -38,8 +38,19 @@ function authErrorMessage(message: string, action: 'login' | 'signup') {
   if (action === 'login' && normalized.includes('invalid login credentials')) {
     return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
   }
-  if (normalized.includes('email not confirmed')) {
-    return 'يحتاج البريد الإلكتروني إلى التأكيد قبل تسجيل الدخول.';
+  if (
+    normalized.includes('email not confirmed') ||
+    normalized.includes('email confirmation required')
+  ) {
+    return 'تعذّر تسجيل الدخول فوراً لأن تأكيد البريد ما زال مفعّلاً في Supabase. عطّل Confirm email من Authentication > Providers > Email.';
+  }
+  if (
+    normalized.includes('error sending confirmation email') ||
+    normalized.includes('failed to send email') ||
+    normalized.includes('unable to send email') ||
+    normalized.includes('smtp')
+  ) {
+    return 'تعذّر على Supabase إرسال رسالة التفعيل. تحقّق من إعداد البريد، أو عطّل Confirm email إذا كنت تريد التسجيل الفوري.';
   }
   if (normalized.includes('password')) {
     return `تعذر إتمام العملية بسبب كلمة المرور: ${message}`;
@@ -1099,15 +1110,14 @@ function SignUpPage() {
         setError(authErrorMessage(result.error.message,'signup'));
         return;
       }
+      if(result.status==='already-registered'){
+        setError('هذا البريد مرتبط بحساب موجود. سجّل الدخول بدلاً من إنشاء حساب جديد.');
+        return;
+      }
       if(result.status==='no-session'){
-        if(result.user?.identities?.length===0){
-          console.warn('[Supabase Auth] Sign-up returned no session for an existing identity.');
-          setError('لا يمكن إنشاء حساب جديد بهذا البريد. جرّب تسجيل الدخول أو استخدم بريداً آخر.');
-          return;
-        }
         const missingSessionError=new Error('Supabase sign-up returned no session.');
         console.error('[Supabase Auth] Sign-up returned no session',missingSessionError);
-        setError('لم يُرجع Supabase جلسة بعد التسجيل، لذلك بقيت في هذه الصفحة. تحقق من إعداد تأكيد البريد ثم سجّل الدخول.');
+        setError('لم يُرجع Supabase جلسة صالحة بعد التسجيل. تأكد من تعطيل Confirm email ثم حاول مرة أخرى.');
         return;
       }
       syncSession(result.session);

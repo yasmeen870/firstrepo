@@ -88,7 +88,7 @@ test('registration persists the returned session without attempting a login', as
   assert.deepEqual(mock.calls, { signUpCalls: 1, signInCalls: 0, setSessionCalls: 1 });
 });
 
-test('registration without a session does not try to sign in or reuse another session', async () => {
+test('registration without a session immediately signs in and persists the session', async () => {
   const mock = mockAuth({
     signUp: async () => ({
       data: { user: mockUser(), session: null },
@@ -102,8 +102,54 @@ test('registration without a session does not try to sign in or reuse another se
     password: 'test-password',
   });
 
-  assert.equal(result.status, 'no-session');
+  assert.equal(result.status, 'authenticated');
+  assert.deepEqual(mock.calls, { signUpCalls: 1, signInCalls: 1, setSessionCalls: 1 });
+});
+
+test('registration recognizes an existing account without signing up again', async () => {
+  const existingUser = { ...mockUser(), identities: [] } as User;
+  const mock = mockAuth({
+    signUp: async () => ({
+      data: { user: existingUser, session: null },
+      error: null,
+    }),
+  });
+
+  const result = await registerWithSession(mock.auth, {
+    fullName: 'Test Customer',
+    email: 'customer@example.test',
+    password: 'test-password',
+  });
+
+  assert.equal(result.status, 'already-registered');
   assert.deepEqual(mock.calls, { signUpCalls: 1, signInCalls: 0, setSessionCalls: 0 });
+});
+
+test('registration reports the unconfirmed-email auth error if immediate login is blocked', async () => {
+  const authError = Object.assign(new Error('Email not confirmed'), {
+    status: 400,
+    name: 'AuthApiError',
+  }) as AuthError;
+  const mock = mockAuth({
+    signUp: async () => ({
+      data: { user: mockUser(), session: null },
+      error: null,
+    }),
+    signInWithPassword: async () => ({
+      data: { user: null, session: null },
+      error: authError,
+    }),
+  });
+
+  const result = await registerWithSession(mock.auth, {
+    fullName: 'Test Customer',
+    email: 'customer@example.test',
+    password: 'test-password',
+  });
+
+  assert.equal(result.status, 'error');
+  if (result.status === 'error') assert.equal(result.error, authError);
+  assert.deepEqual(mock.calls, { signUpCalls: 1, signInCalls: 1, setSessionCalls: 0 });
 });
 
 test('registration returns Supabase errors without creating a session', async () => {
