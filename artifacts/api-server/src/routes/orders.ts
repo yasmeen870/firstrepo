@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import {
   CreateOrderBody,
   CreateOrderResponse,
@@ -9,6 +9,7 @@ import {
 } from "@workspace/api-zod";
 import {
   db,
+  orderItemsTable,
   ordersTable,
   usersTable,
   type StoredOrderItem,
@@ -28,6 +29,9 @@ function toOrderResponse(order: typeof ordersTable.$inferSelect) {
   return {
     ...order,
     total: Number(order.total),
+    originalTotal: Number(order.originalTotal),
+    discountAmount: Number(order.discountAmount),
+    finalTotal: Number(order.finalTotal),
     items: order.items as StoredOrderItem[],
   };
 }
@@ -87,7 +91,7 @@ router.post("/orders", async (req, res): Promise<void> => {
     });
   }
 
-  const total = Number(
+  const originalTotal = Number(
     orderItems
       .reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
       .toFixed(3),
@@ -95,7 +99,25 @@ router.post("/orders", async (req, res): Promise<void> => {
   const userId =
     requestAuth.kind === "authenticated" ? requestAuth.user.id : null;
 
-  const order = await db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
+    if (userId) {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(pg_catalog.hashtextextended(${userId}, 0))`,
+      );
+    }
+    const priorOrders = userId
+      ? await tx
+          .select({ id: ordersTable.id })
+          .from(ordersTable)
+          .where(eq(ordersTable.userId, userId))
+          .limit(1)
+      : [];
+    const discountAmount =
+      userId && priorOrders.length === 0
+        ? Number((originalTotal * 0.3).toFixed(3))
+        : 0;
+    const finalTotal = Number((originalTotal - discountAmount).toFixed(3));
+
     if (userId) {
       await tx
         .insert(usersTable)
@@ -127,16 +149,32 @@ router.post("/orders", async (req, res): Promise<void> => {
         paymentMethod: parsed.data.paymentMethod,
         status: "received",
         items: orderItems,
-        total,
+        total: finalTotal,
+        originalTotal,
+        discountAmount,
+        finalTotal,
       })
       .returning();
 
     if (!createdOrder) {
       throw new Error("Order insert did not return a row.");
     }
-    return createdOrder;
+    await tx.insert(orderItemsTable).values(
+      orderItems.map((item, itemIndex) => ({
+        orderId: createdOrder.id,
+        userId,
+        itemIndex,
+        productId: item.productId,
+        productName: item.name,
+        image: item.image,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+      })),
+    );
+    return { order: createdOrder, discountAmount, finalTotal };
   });
 
+  const { order, discountAmount, finalTotal } = result;
   req.log.info({ orderId: order.id, itemCount: orderItems.length }, "Order placed");
   const emailOrder: OrderEmailData = {
     ...toOrderResponse(order),

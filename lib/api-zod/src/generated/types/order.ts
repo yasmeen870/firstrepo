@@ -21,6 +21,9 @@ export interface Order {
   status: string;
   items: OrderItem[];
   total: number;
+  originalTotal: number;
+  discountAmount: number;
+  finalTotal: number;
   confirmationEmailStatus?: OrderConfirmationEmailStatus;
   createdAt: Date;
 }

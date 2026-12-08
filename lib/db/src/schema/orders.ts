@@ -1,4 +1,5 @@
 import {
+  check,
   index,
   integer,
   jsonb,
@@ -7,11 +8,13 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
+  uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
-import { usersTable } from "./users";
 
 export type StoredOrderItem = {
   productId: string;
@@ -25,9 +28,8 @@ export const ordersTable = pgTable(
   "orders",
   {
     id: serial("id").primaryKey(),
-    userId: varchar("user_id", { length: 255 }).references(() => usersTable.id, {
-      onDelete: "set null",
-    }),
+    // The cross-schema auth.users foreign key is managed by the Supabase SQL migration.
+    userId: uuid("user_id"),
     customerName: varchar("customer_name", { length: 120 }).notNull(),
     email: varchar("email", { length: 254 }).notNull(),
     phone: varchar("phone", { length: 32 }).notNull(),
@@ -40,11 +42,27 @@ export const ordersTable = pgTable(
     status: varchar("status", { length: 40 }).notNull().default("received"),
     items: jsonb("items").$type<StoredOrderItem[]>().notNull(),
     total: numeric("total", { precision: 10, scale: 3, mode: "number" }).notNull(),
+    originalTotal: numeric("original_total", { precision: 10, scale: 3, mode: "number" }).notNull(),
+    discountAmount: numeric("discount_amount", { precision: 10, scale: 3, mode: "number" }).notNull().default(0),
+    finalTotal: numeric("final_total", { precision: 10, scale: 3, mode: "number" }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
-  (table) => [index("orders_user_id_idx").on(table.userId)],
+  (table) => [
+    index("orders_user_id_idx").on(table.userId),
+    uniqueIndex("orders_first_order_discount_per_user_idx")
+      .on(table.userId)
+      .where(sql`${table.userId} IS NOT NULL AND ${table.discountAmount} > 0`),
+    check(
+      "orders_discount_values_check",
+      sql`${table.originalTotal} >= 0 AND ${table.discountAmount} >= 0 AND ${table.discountAmount} <= ${table.originalTotal} AND ${table.finalTotal} = ${table.originalTotal} - ${table.discountAmount}`,
+    ),
+    check(
+      "orders_total_matches_final_check",
+      sql`${table.total} = ${table.finalTotal}`,
+    ),
+  ],
 );
 
 export const insertOrderSchema = createInsertSchema(ordersTable).omit({

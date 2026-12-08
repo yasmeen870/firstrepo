@@ -1,6 +1,6 @@
 import { pgTable, timestamp, varchar } from "drizzle-orm/pg-core";
 
-// Supabase Auth UUIDs are stored as text to preserve the existing user/order schema.
+// Legacy customer metadata remains text-based; orders link directly to auth.users.
 export const usersTable = pgTable("users", {
   id: varchar("id", { length: 255 }).primaryKey(),
   email: varchar("email", { length: 254 }),

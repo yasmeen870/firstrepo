@@ -36,7 +36,8 @@
 ## Architecture decisions
 
 - Supabase Auth handles customer accounts; guests can also place orders.
-- Supabase Auth IDs own favorites and order history. RLS limits direct favorite access and order reads to the authenticated owner; the API verifies Supabase access tokens for checkout and order details.
+- Supabase Auth IDs own profiles, favorites, orders, and order items. RLS limits profile/favorite/order reads and permitted profile edits to the authenticated owner; order totals, line prices, and statuses remain server-managed.
+- A database trigger creates and synchronizes profiles from Supabase Auth. Authenticated customers read their order history directly through Supabase; the API verifies tokens and calculates authoritative order prices before writing orders and line items.
 - The shop page listens for Supabase changes to products and categories, then refreshes its existing filtered queries; polling provides a fallback if the live connection drops.
 - The browser receives only the Supabase URL and publishable key. The PostgreSQL connection string stays server-side.
 - Checkout currently supports cash on delivery. Delivery charges are confirmed after submission.
@@ -45,7 +46,7 @@
 ## Product
 
 - Browse and filter products by category, price, and experience level; save favorites to Supabase for signed-in users and locally for guests.
-- Submit orders in Kuwaiti dinars, then view authenticated order history and details.
+- Submit orders in Kuwaiti dinars, then edit account details, manage favorites, and view authenticated order history and delivery details.
 - Read short Arabic growing guides and use the store on desktop, tablet, or mobile.
 
 ## User preferences
