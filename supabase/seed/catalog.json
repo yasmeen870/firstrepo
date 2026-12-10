@@ -487,6 +487,25 @@
       "level": "hobbyist",
       "stock": 10,
       "featured": false
+    },
+    {
+      "id": "pothos-fluted-planter",
+      "name": "بوتس متدلٍ بأصيص مخطط",
+      "category": "plants",
+      "categoryName": "نباتات وشتلات",
+      "price": 6.5,
+      "oldPrice": null,
+      "image": "/products/pothos-fluted-planter.jpg",
+      "images": [
+        "/products/pothos-fluted-planter.jpg"
+      ],
+      "description": "نبتة بوتس بأوراق خضراء متدلية في أصيص أنيق مخطط بلون عاجي، تضيف لمسة طبيعية هادئة للرفوف والمساحات الداخلية. ضوء ساطع غير مباشر وريّ عند جفاف سطح التربة.",
+      "tag": "جديد",
+      "rating": 0,
+      "reviews": 0,
+      "level": "beginner",
+      "stock": 10,
+      "featured": false
     }
   ]
 }
