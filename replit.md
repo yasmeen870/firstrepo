@@ -43,8 +43,8 @@
 - The 30% first-order discount is for signed-in accounts only. The API checks the customer's Supabase order history inside a per-user transaction lock and stores original, discount, and final totals; guest orders are not eligible.
 - The shop page listens for Supabase changes to products and categories, then refreshes its existing filtered queries; polling provides a fallback if the live connection drops.
 - The browser receives only the Supabase URL and publishable key. The PostgreSQL connection string stays server-side.
-- Checkout supports cash on delivery and Stripe-hosted card sessions. Stripe order totals are calculated on the server, and first-order discounts are checked transactionally.
-- Stripe checkout remains in test mode. Automatic tax stays disabled until the Stripe account supports the store's currency and the business's tax registration is confirmed.
+- Checkout supports cash on delivery and Stripe-hosted card sessions. Stripe products/prices are created or reused automatically from server-priced catalog items during checkout.
+- Stripe test checkout displays store prices in KWD and converts the hosted payment total to AED at the editable `KWD_TO_AED_RATE` in `stripe-pricing.ts` (currently 12). Automatic tax stays disabled until the live tax setup is confirmed.
 - The catalog and its prices/stock are starter content; replace them with the shop's confirmed inventory before launch.
 
 ## Product
@@ -61,7 +61,7 @@
 ## Gotchas
 
 - عنوان التواصل `hello@ghiras.store` تجريبي؛ استبدله ببريد المتجر الرسمي قبل الإطلاق.
-- رسوم التوصيل تُؤكد بعد إرسال الطلب. يلزم ربط حساب Stripe يدعم KWD قبل اختبار روابط الدفع بالدينار، وتأكيد التسجيل الضريبي قبل تفعيل Stripe Tax.
+- رسوم التوصيل تُؤكد بعد إرسال الطلب. روابط الاختبار تعرض الدفع بالدرهم الإماراتي؛ لا تُحصّل أموالاً حقيقية في وضع الاختبار. يلزم تأكيد التسجيل الضريبي قبل تفعيل Stripe Tax.
 
 ## Pointers
 

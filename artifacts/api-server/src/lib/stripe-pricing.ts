@@ -1,11 +1,36 @@
-export const STRIPE_CURRENCY = "kwd";
+export const STRIPE_CURRENCY = "aed";
+export const KWD_TO_AED_RATE = 12;
+export const AED_MINOR_UNITS_PER_DIRHAM = 100;
 export const KWD_MINOR_UNITS_PER_DINAR = 1000;
 
-export function toStripeKwdAmount(amountKwd: number): number {
+export function toStripeAedAmount(amountKwd: number): number {
   if (!Number.isFinite(amountKwd) || amountKwd < 0) {
     throw new RangeError("KWD amount must be a finite non-negative number.");
   }
-  return Math.round(amountKwd * KWD_MINOR_UNITS_PER_DINAR);
+  const amountKwdFils = Math.round(
+    amountKwd * KWD_MINOR_UNITS_PER_DINAR,
+  );
+  return Math.round(
+    (amountKwdFils * KWD_TO_AED_RATE * AED_MINOR_UNITS_PER_DIRHAM) /
+      KWD_MINOR_UNITS_PER_DINAR,
+  );
+}
+
+export function toStripeAedOrderAmount(
+  items: Array<{ unitPrice: number; quantity: number }>,
+  discountAmountKwd: number,
+): number {
+  const itemsTotalAed = items.reduce((total, item) => {
+    if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+      throw new RangeError("Order item quantity must be a positive integer.");
+    }
+    return total + toStripeAedAmount(item.unitPrice) * item.quantity;
+  }, 0);
+  const discountAed = toStripeAedAmount(discountAmountKwd);
+  if (discountAed > itemsTotalAed) {
+    throw new RangeError("Converted discount cannot exceed the item total.");
+  }
+  return itemsTotalAed - discountAed;
 }
 
 export function isMatchingPaidSession(input: {
@@ -17,7 +42,8 @@ export function isMatchingPaidSession(input: {
     metadata?: unknown;
   };
   orderId: number;
-  finalTotal: number;
+  orderItems: Array<{ unitPrice: number; quantity: number }>;
+  discountAmount: number;
 }): boolean {
   const metadata = input.session.metadata;
   const metadataOrderId =
@@ -29,7 +55,7 @@ export function isMatchingPaidSession(input: {
     input.session.payment_status === "paid" &&
     input.session.currency === STRIPE_CURRENCY &&
     Number(input.session.amount_total) ===
-      toStripeKwdAmount(input.finalTotal) &&
+      toStripeAedOrderAmount(input.orderItems, input.discountAmount) &&
     String(metadataOrderId) === String(input.orderId)
   );
 }

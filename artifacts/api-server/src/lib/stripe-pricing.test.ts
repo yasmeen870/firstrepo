@@ -2,36 +2,63 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   isMatchingPaidSession,
-  toStripeKwdAmount,
+  KWD_TO_AED_RATE,
+  toStripeAedAmount,
+  toStripeAedOrderAmount,
 } from "./stripe-pricing";
 
-test("KWD totals convert to Stripe's thousand-unit amount", () => {
-  assert.equal(toStripeKwdAmount(12.345), 12345);
-  assert.equal(toStripeKwdAmount(0.001), 1);
+test("KWD product prices convert to AED minor units at the fixed rate", () => {
+  assert.equal(KWD_TO_AED_RATE, 12);
+  assert.equal(toStripeAedAmount(12.345), 14814);
+  assert.equal(toStripeAedAmount(1.234), 1481);
+  assert.equal(toStripeAedAmount(0.001), 1);
 });
 
-test("invalid KWD totals are rejected", () => {
-  assert.throws(() => toStripeKwdAmount(-1), RangeError);
-  assert.throws(() => toStripeKwdAmount(Number.NaN), RangeError);
+test("AED order totals round each unit price before applying the discount", () => {
+  assert.equal(
+    toStripeAedOrderAmount(
+      [
+        { unitPrice: 1, quantity: 2 },
+        { unitPrice: 0.5, quantity: 1 },
+      ],
+      0.6,
+    ),
+    2280,
+  );
+});
+
+test("invalid KWD amounts and AED discounts are rejected", () => {
+  assert.throws(() => toStripeAedAmount(-1), RangeError);
+  assert.throws(() => toStripeAedAmount(Number.NaN), RangeError);
+  assert.throws(
+    () => toStripeAedOrderAmount([{ unitPrice: 1, quantity: 1 }], 2),
+    RangeError,
+  );
 });
 
 test("only a complete, paid session with matching order values is accepted", () => {
   const session = {
     status: "complete",
     payment_status: "paid",
-    currency: "kwd",
-    amount_total: 7000,
+    currency: "aed",
+    amount_total: 1680,
     metadata: { order_id: "42" },
   };
   assert.equal(
-    isMatchingPaidSession({ session, orderId: 42, finalTotal: 7 }),
+    isMatchingPaidSession({
+      session,
+      orderId: 42,
+      orderItems: [{ unitPrice: 1, quantity: 2 }],
+      discountAmount: 0.6,
+    }),
     true,
   );
   assert.equal(
     isMatchingPaidSession({
-      session: { ...session, amount_total: 6999 },
+      session: { ...session, amount_total: 1679 },
       orderId: 42,
-      finalTotal: 7,
+      orderItems: [{ unitPrice: 1, quantity: 2 }],
+      discountAmount: 0.6,
     }),
     false,
   );
@@ -39,7 +66,8 @@ test("only a complete, paid session with matching order values is accepted", () 
     isMatchingPaidSession({
       session: { ...session, metadata: { order_id: "43" } },
       orderId: 42,
-      finalTotal: 7,
+      orderItems: [{ unitPrice: 1, quantity: 2 }],
+      discountAmount: 0.6,
     }),
     false,
   );
@@ -47,7 +75,8 @@ test("only a complete, paid session with matching order values is accepted", () 
     isMatchingPaidSession({
       session: { ...session, payment_status: "unpaid" },
       orderId: 42,
-      finalTotal: 7,
+      orderItems: [{ unitPrice: 1, quantity: 2 }],
+      discountAmount: 0.6,
     }),
     false,
   );

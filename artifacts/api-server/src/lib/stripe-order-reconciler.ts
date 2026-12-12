@@ -1,12 +1,12 @@
 import { eq } from "drizzle-orm";
-import { db, ordersTable, pool } from "@workspace/db";
+import { db, ordersTable, pool, type StoredOrderItem } from "@workspace/db";
 import { isMatchingPaidSession } from "./stripe-pricing";
 import { logger } from "./logger";
 
 type SyncedCheckoutSession = {
   order_id: number;
-  original_total: number | string;
-  final_total: number | string;
+  discount_amount: number | string;
+  items: StoredOrderItem[];
   raw_data: unknown;
 };
 
@@ -18,8 +18,8 @@ export async function reconcilePendingStripeOrders(): Promise<void> {
   try {
     const { rows } = await pool.query<SyncedCheckoutSession>(
       `SELECT o.id AS order_id,
-              o.original_total,
-              o.final_total,
+              o.discount_amount,
+              o.items,
               s._raw_data AS raw_data
        FROM public.orders AS o
        JOIN stripe.checkout_sessions AS s
@@ -40,7 +40,8 @@ export async function reconcilePendingStripeOrders(): Promise<void> {
         isMatchingPaidSession({
           session,
           orderId: row.order_id,
-          finalTotal: Number(row.final_total),
+          orderItems: row.items,
+          discountAmount: Number(row.discount_amount),
         })
       ) {
         await db

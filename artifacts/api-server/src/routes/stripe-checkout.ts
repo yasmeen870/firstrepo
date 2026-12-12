@@ -7,20 +7,21 @@ import {
   GetStripeCheckoutStatusQueryParams,
   GetStripeCheckoutStatusResponse,
 } from "@workspace/api-zod";
-import { db, ordersTable } from "@workspace/db";
+import { db, ordersTable, type StoredOrderItem } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 import { getOrderUserId } from "../lib/order-pricing";
 import {
   createOrderRecord,
-  getStripeProductLinks,
   markStripeOrderSessionCreationFailed,
   OrderCreationError,
   setOrderCheckoutSession,
 } from "../lib/order-creation";
+import { createAedCheckoutLineItems } from "../lib/stripe-checkout-prices";
 import {
   isMatchingPaidSession,
   STRIPE_CURRENCY,
-  toStripeKwdAmount,
+  toStripeAedAmount,
+  toStripeAedOrderAmount,
 } from "../lib/stripe-pricing";
 import { getRequestAuth } from "../lib/supabase-auth";
 import { getUncachableStripeClient } from "../stripeClient";
@@ -77,15 +78,9 @@ function getStripeCheckoutErrorMessage(error: unknown): string {
   if (
     code === "currency_not_supported" ||
     searchableText.includes("invalid currency") ||
-    searchableText.includes("currency") && searchableText.includes("kwd")
+    (searchableText.includes("currency") && searchableText.includes("aed"))
   ) {
-    return "الدفع بالبطاقة غير متاح حالياً لأن حساب Stripe لا يدعم الدينار الكويتي (KWD). لم يتم تحصيل أي مبلغ؛ اختر الدفع عند الاستلام أو اربط حساب اختبار يدعم KWD.";
-  }
-  if (
-    searchableText.includes("not linked to an active stripe price") ||
-    code === "resource_missing"
-  ) {
-    return "لم تُجهّز أسعار هذه المنتجات في حساب Stripe بعد. لم يتم تحصيل أي مبلغ؛ اختر الدفع عند الاستلام مؤقتاً، ثم أعد مزامنة المنتجات بعد ربط حساب يدعم KWD.";
+    return "حساب Stripe لا يدعم الدرهم الإماراتي (AED) لهذا الاختبار. لم يتم تحصيل أي مبلغ؛ اختر الدفع عند الاستلام أو اربط حساب اختبار يدعم AED.";
   }
   return "تعذر بدء الدفع بالبطاقة الآن. لم يتم تحصيل أي مبلغ؛ اختر الدفع عند الاستلام أو حاول مجدداً لاحقاً.";
 }
@@ -136,16 +131,7 @@ router.post("/orders/checkout-session", async (req, res): Promise<void> => {
 
   try {
     stripe = await getUncachableStripeClient();
-    const links = await getStripeProductLinks(
-      orderItems.map((item) => item.productId),
-    );
-    const lineItems = orderItems.map((item) => {
-      const link = links.get(item.productId);
-      if (!link?.stripePriceId || !link.stripeProductId) {
-        throw new Error("The product is not linked to an active Stripe price.");
-      }
-      return { price: link.stripePriceId, quantity: item.quantity };
-    });
+    const lineItems = await createAedCheckoutLineItems(stripe, orderItems);
 
     const discounts =
       order.discountAmount > 0
@@ -154,13 +140,13 @@ router.post("/orders/checkout-session", async (req, res): Promise<void> => {
               coupon: (
                 await stripe.coupons.create(
                   {
-                    id: `ghiras-first-order-${order.id}`,
-                    amount_off: toStripeKwdAmount(order.discountAmount),
+                    id: `ghiras-first-order-aed-${order.id}`,
+                    amount_off: toStripeAedAmount(order.discountAmount),
                     currency: STRIPE_CURRENCY,
                     duration: "once",
                     name: "خصم الطلب الأول من غراس",
                   },
-                  { idempotencyKey: `ghiras-first-order-${order.id}` },
+                  { idempotencyKey: `ghiras-first-order-aed-${order.id}` },
                 )
               ).id,
             },
@@ -191,6 +177,12 @@ router.post("/orders/checkout-session", async (req, res): Promise<void> => {
         allow_promotion_codes: false,
         automatic_tax: { enabled: false },
         locale: "auto",
+        custom_text: {
+          submit: {
+            message:
+              "تنبيه: الدفع التجريبي في هذه الصفحة بالدرهم الإماراتي (AED). أسعار المتجر معروضة بالدينار الكويتي.",
+          },
+        },
       },
       { idempotencyKey: `ghiras-checkout-order-${order.id}` },
     );
@@ -200,7 +192,10 @@ router.post("/orders/checkout-session", async (req, res): Promise<void> => {
     }
     sessionId = session.id;
 
-    const expectedAmount = toStripeKwdAmount(order.finalTotal);
+    const expectedAmount = toStripeAedOrderAmount(
+      orderItems,
+      order.discountAmount,
+    );
     if (
       session.currency !== STRIPE_CURRENCY ||
       session.amount_total !== expectedAmount
@@ -264,6 +259,7 @@ router.post("/orders/checkout-cancel", async (req, res): Promise<void> => {
       originalTotal: ordersTable.originalTotal,
       discountAmount: ordersTable.discountAmount,
       finalTotal: ordersTable.finalTotal,
+      items: ordersTable.items,
     })
     .from(ordersTable)
     .where(
@@ -326,7 +322,8 @@ router.post("/orders/checkout-cancel", async (req, res): Promise<void> => {
       isMatchingPaidSession({
         session,
         orderId: order.id,
-        finalTotal: Number(order.finalTotal),
+        orderItems: order.items as StoredOrderItem[],
+        discountAmount: Number(order.discountAmount),
       })
     ) {
       await db
@@ -415,6 +412,7 @@ router.get("/orders/checkout-status", async (req, res): Promise<void> => {
       originalTotal: ordersTable.originalTotal,
       discountAmount: ordersTable.discountAmount,
       finalTotal: ordersTable.finalTotal,
+      items: ordersTable.items,
     })
     .from(ordersTable)
     .where(eq(ordersTable.stripeCheckoutSessionId, parsed.data.sessionId))
@@ -446,7 +444,8 @@ router.get("/orders/checkout-status", async (req, res): Promise<void> => {
         !isMatchingPaidSession({
           session,
           orderId: order.id,
-          finalTotal: Number(order.finalTotal),
+          orderItems: order.items as StoredOrderItem[],
+          discountAmount: Number(order.discountAmount),
         })
       ) {
         res.status(409).json({ error: "تعذر التحقق من مطابقة عملية الدفع." });

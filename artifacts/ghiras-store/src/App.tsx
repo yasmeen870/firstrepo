@@ -1201,6 +1201,7 @@ function CartAndCheckout() {
                   <input required type="radio" name="paymentMethod" value="stripe" checked={paymentMethod==='stripe'} onChange={()=>{setPaymentMethod('stripe');setError('')}} className="mt-1 accent-[#52765B]"/>
                   <span><span className="block font-semibold text-[#314b39]">الدفع بالبطاقة البنكية</span><span className="mt-1 block text-xs leading-5 text-[#68705b]">ستنتقل إلى صفحة Stripe الآمنة. إنشاء جلسة الدفع لا يعني تحصيلاً؛ يتأكد الطلب بعد إتمام الدفع هناك.</span></span>
                 </label>
+                {paymentMethod==='stripe'&&<p className="rounded-xl bg-[#f6f0dc] px-3 py-2 text-xs leading-5 text-[#68705b]">تنبيه: صفحة Stripe التجريبية تعرض المبلغ بالدرهم الإماراتي (AED)، بينما تبقى أسعار غراس معروضة بالدينار الكويتي.</p>}
               </div>
               {error&&<p role="alert" className="mt-4 rounded-xl bg-[#fbede7] p-3 text-sm text-[#9c604a]">{error}</p>}
               <div className="mt-5 grid gap-3 sm:grid-cols-2">
