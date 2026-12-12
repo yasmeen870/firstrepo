@@ -27,5 +27,7 @@ export interface Order {
   discountAmount: number;
   finalTotal: number;
   confirmationEmailStatus?: OrderConfirmationEmailStatus;
+  /** @nullable */
+  trackingToken?: string | null;
   createdAt: Date;
 }

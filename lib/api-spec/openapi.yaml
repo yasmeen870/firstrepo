@@ -139,6 +139,27 @@ paths:
                 $ref: "#/components/schemas/Order"
         "400":
           description: Invalid order
+  /orders/track:
+    get:
+      operationId: trackGuestOrder
+      tags: [orders]
+      summary: Track a guest order with a temporary bearer token
+      parameters:
+        - in: query
+          name: token
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{43}$"
+      responses:
+        "200":
+          description: Guest order status and delivery details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestTrackedOrder"
+        "404":
+          description: Tracking link is invalid or expired
   /orders/{id}:
     get:
       operationId: getOrder
@@ -420,8 +441,26 @@ components:
         confirmationEmailStatus:
           type: string
           enum: [sent, failed]
+        trackingToken: { type: ["string", "null"] }
         createdAt: { type: string, format: date-time }
       required: [id, customerName, email, phone, city, address, notes, paymentMethod, paymentStatus, status, items, total, originalTotal, discountAmount, finalTotal, createdAt]
+    GuestTrackedOrder:
+      type: object
+      properties:
+        id: { type: integer }
+        status: { type: string }
+        paymentStatus:
+          type: string
+          enum: [not-required, pending, paid, failed]
+        paymentMethod: { type: string }
+        city: { type: string }
+        address: { type: string }
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItem"
+        createdAt: { type: string, format: date-time }
+      required: [id, status, paymentStatus, paymentMethod, city, address, items, createdAt]
     StripeCheckoutOrderInput:
       type: object
       properties:
@@ -444,7 +483,8 @@ components:
         checkoutUrl: { type: string, format: uri }
         sessionId: { type: string }
         orderId: { type: integer }
-      required: [checkoutUrl, sessionId, orderId]
+        trackingToken: { type: ["string", "null"] }
+      required: [checkoutUrl, sessionId, orderId, trackingToken]
     StripeCheckoutStatus:
       type: object
       properties:

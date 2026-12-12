@@ -3,8 +3,8 @@ import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/reac
 import {
   getGetProductQueryKey, getGetStorefrontQueryKey, getListOrdersQueryKey, getListProductsQueryKey,
   useCancelStripeCheckoutSession, useCreateOrder, useCreateStripeCheckoutSession, useGetStripeCheckoutStatus,
-  useGetProduct, useGetStorefront, useListOrders, useListProducts,
-  type ListProductsParams, type Order, type Product, type StripeCheckoutStatus,
+  useGetProduct, useGetStorefront, useListOrders, useListProducts, useTrackGuestOrder,
+  type GuestTrackedOrder, type ListProductsParams, type Order, type Product, type StripeCheckoutStatus,
 } from '@workspace/api-client-react';
 import { useAuth, getUserFullName, SupabaseAuthProvider } from '@/lib/auth-context';
 import { loginWithSession, registerWithSession } from '@/lib/auth-flows';
@@ -33,6 +33,7 @@ const queryClient = new QueryClient();
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const isOffer = (product: Product) => product.tag === 'عرض خاص' || (product.oldPrice != null && product.oldPrice > product.price);
 const money = (value: number) => `${Number(value || 0).toFixed(3)} د.ك`;
+const guestTrackingHref = (token: string) => `/order-tracking#token=${encodeURIComponent(token)}`;
 function authErrorMessage(message: string, action: 'login' | 'signup') {
   const normalized = message.toLowerCase();
   if (
@@ -1152,7 +1153,7 @@ function CartAndCheckout() {
       <div className="flex-1 overflow-y-auto py-5">{cart.length?cart.map(line=><div key={line.product.id} className="flex gap-4 border-b border-[#e4dcc9] py-4"><img src={line.product.image} alt={line.product.name} className="h-24 w-20 rounded-xl object-cover"/><div className="flex flex-1 flex-col"><p className="font-semibold">{line.product.name}</p><p className="mt-1 text-sm text-[#777a64]">{money(line.product.price)}</p><div className="mt-auto flex items-center justify-between"><div className="flex items-center gap-3 rounded-full border border-[#d7d0bc] px-2 py-1"><button onClick={()=>quantity(line.product.id,-1)} aria-label="تقليل الكمية"><Minus size={13}/></button><span className="text-sm">{line.quantity}</span><button onClick={()=>quantity(line.product.id,1)} aria-label="زيادة الكمية"><Plus size={13}/></button></div><span className="text-sm font-semibold">{money(line.product.price*line.quantity)}</span></div></div></div>):<div className="grid h-full place-items-center text-center"><div><ShoppingBag className="mx-auto mb-3 text-[#52765B]" size={28}/><p className="font-semibold">سلتك تنتظر أول اختيار</p><button onClick={()=>setCartOpen(false)} className="mt-4 text-sm text-[#52765B]">تابع التسوق</button></div></div>}</div>
         {cart.length>0&&<div className="border-t border-[#ded7c3] pt-5"><div className="mb-1 flex justify-between text-sm"><span>قيمة المنتجات</span><b className="text-[#52765B]">{money(total)}</b></div><p className="mb-4 text-xs text-[#777a64]">تُؤكد رسوم التوصيل بعد إرسال الطلب.</p><button onClick={()=>{setCartOpen(false);setCheckoutOpen(true)}} className="w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC]">متابعة لإدخال بيانات التوصيل</button><p className="mt-3 text-center text-xs text-[#777a64]">اختر الدفع عند الاستلام أو البطاقة بعد إدخال بيانات التوصيل.</p></div>}</aside></div>}
     {checkoutOpen&&<div className="fixed inset-0 z-[60] grid place-items-center overflow-y-auto bg-[#1d3025]/45 p-4" onMouseDown={e=>{if(e.target===e.currentTarget)setCheckoutOpen(false)}}><section className="my-6 w-full max-w-[650px] rounded-[2rem] bg-[#FCFBF7] p-6 md:p-9" dir="rtl"><div className="flex items-center justify-between border-b border-[#ded7c3] pb-4"><div><p className="eyebrow text-[#E68A6B]">{checkoutStep==='details'?'الخطوة 1 من 2':'الخطوة 2 من 2'}</p><h2 className="serif mt-1 text-3xl">{success?'تم تأكيد الطلب':checkoutStep==='details'?'بيانات التوصيل':'طريقة الدفع'}</h2></div><button aria-label="إغلاق" onClick={()=>setCheckoutOpen(false)}><X/></button></div>
-        {success?<div className="py-10 text-center"><Check className="mx-auto mb-4 rounded-full bg-[#D5DF79] p-2 text-[#314b39]" size={48}/><h3 className="serif text-3xl">شكراً لطلبك من غراس! 🌱</h3><p className="mt-3 text-sm leading-7 text-[#68705b]">تم استلام طلبك بنجاح.</p><p className="mx-auto mt-1 max-w-md text-sm leading-7 text-[#68705b]">سيتم توصيل طلبك خلال يومين إلى ثلاثة أيام، وسيتم التواصل معك لتأكيد تفاصيل التوصيل.</p><div className="mx-auto mt-5 max-w-md space-y-2 rounded-2xl bg-[#f6f0dc] p-4 text-sm"><p className="font-semibold text-[#314b39]">رقم الطلب {success.id}</p><p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(success.originalTotal)}</span></p><p className="flex justify-between gap-3 text-[#9c604a]"><span>خصم الطلب الأول 30%</span><span>−{money(success.discountAmount)}</span></p><p className="flex justify-between gap-3 border-t border-[#ded7c3] pt-2 font-semibold text-[#314b39]"><span>الإجمالي النهائي</span><span>{money(success.finalTotal)}</span></p></div><p className="mx-auto mt-3 max-w-md text-xs leading-6 text-[#68705b]">{success.confirmationEmailStatus==='sent'?'أرسلنا رسالة تأكيد الطلب إلى بريدك الإلكتروني.':'تم حفظ طلبك، لكن تعذر إرسال رسالة التأكيد بالبريد حالياً.'}</p></div>:<>
+        {success?<div className="py-10 text-center"><Check className="mx-auto mb-4 rounded-full bg-[#D5DF79] p-2 text-[#314b39]" size={48}/><h3 className="serif text-3xl">شكراً لطلبك من غراس! 🌱</h3><p className="mt-3 text-sm leading-7 text-[#68705b]">تم استلام طلبك بنجاح.</p><p className="mx-auto mt-1 max-w-md text-sm leading-7 text-[#68705b]">سيتم توصيل طلبك خلال يومين إلى ثلاثة أيام، وسيتم التواصل معك لتأكيد تفاصيل التوصيل.</p><div className="mx-auto mt-5 max-w-md space-y-2 rounded-2xl bg-[#f6f0dc] p-4 text-sm"><p className="font-semibold text-[#314b39]">رقم الطلب {success.id}</p><p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(success.originalTotal)}</span></p><p className="flex justify-between gap-3 text-[#9c604a]"><span>خصم الطلب الأول 30%</span><span>−{money(success.discountAmount)}</span></p><p className="flex justify-between gap-3 border-t border-[#ded7c3] pt-2 font-semibold text-[#314b39]"><span>الإجمالي النهائي</span><span>{money(success.finalTotal)}</span></p></div>{success.trackingToken&&<Link href={guestTrackingHref(success.trackingToken)} className="mt-5 inline-flex rounded-full bg-[#52765B] px-6 py-3 text-sm font-semibold text-white no-underline">احفظ رابط متابعة طلبك</Link>}<p className="mx-auto mt-3 max-w-md text-xs leading-6 text-[#68705b]">{success.confirmationEmailStatus==='sent'?'أرسلنا رسالة تأكيد الطلب إلى بريدك الإلكتروني.':'تم حفظ طلبك، لكن تعذر إرسال رسالة التأكيد بالبريد حالياً.'}</p></div>:<>
             {showCheckoutForm&&checkoutStep==='details'&&<>
               <div className="mt-5 rounded-2xl border border-[#ded7c3] bg-[#f8f5eb] p-4">
                 {isSignedIn?<div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="font-semibold text-[#314b39]">المتابعة بحسابك</span><span className="text-[#68705b]" dir="ltr">{user?.email}</span></div>:<>
@@ -1288,7 +1289,11 @@ function StripeReturnDialog() {
 }
 
 function StripeSuccessPage() {
-  const sessionId=new URLSearchParams(useSearch()).get('session_id')||'';
+  const search=useSearch();
+  const successParams=new URLSearchParams(search);
+  const sessionId=successParams.get('session_id')||'';
+  const trackingTokenFromUrl=successParams.get('tracking_token')||'';
+  const trackingToken=trackingTokenFromUrl||sessionStorage.getItem(`ghiras-guest-order-tracking:${sessionId}`)||'';
   const {setCart,setCartOpen}=useShopState();
   const client=useQueryClient();
   const payment=useGetStripeCheckoutStatus(
@@ -1306,6 +1311,15 @@ function StripeSuccessPage() {
   const failed=!sessionId||payment.isError||payment.data?.paymentStatus==='failed';
 
   useEffect(()=>{
+    if(!sessionId||!trackingTokenFromUrl)return;
+    sessionStorage.setItem(`ghiras-guest-order-tracking:${sessionId}`,trackingTokenFromUrl);
+    const params=new URLSearchParams(window.location.search);
+    params.delete('tracking_token');
+    const query=params.toString();
+    window.history.replaceState(window.history.state,'',`${window.location.pathname}${query?`?${query}`:''}${window.location.hash}`);
+  },[sessionId,trackingTokenFromUrl]);
+
+  useEffect(()=>{
     if(!confirmed||!sessionId||handledSession.current===sessionId)return;
     handledSession.current=sessionId;
     setCart([]);
@@ -1317,11 +1331,54 @@ function StripeSuccessPage() {
     <Header/>
     <main className="page-wrap grid min-h-[60vh] place-items-center py-12" dir="rtl">
       <section className="w-full max-w-[560px] rounded-[2rem] bg-[#FCFBF7] p-7 text-center shadow-[0_12px_34px_rgba(49,75,57,0.08)] md:p-10">
-        {confirmed&&payment.data?<><Check className="mx-auto mb-4 rounded-full bg-[#D5DF79] p-2 text-[#314b39]" size={48}/><h1 className="serif text-4xl text-[#314b39]">تم الدفع ✓</h1><p className="mt-3 text-sm leading-7 text-[#68705b]">تم تأكيد الدفع وحفظ طلبك بنجاح.</p><div className="mx-auto mt-5 max-w-sm space-y-2 rounded-2xl bg-[#f6f0dc] p-4 text-sm"><p className="font-semibold text-[#314b39]">رقم الطلب {payment.data.order.id}</p><p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(payment.data.order.originalTotal)}</span></p><p className="flex justify-between gap-3 text-[#9c604a]"><span>الخصم</span><span>−{money(payment.data.order.discountAmount)}</span></p><p className="flex justify-between gap-3 border-t border-[#ded7c3] pt-2 font-semibold text-[#314b39]"><span>الإجمالي المدفوع</span><span>{money(payment.data.order.finalTotal)}</span></p></div><Link href="/shop" className="mt-6 inline-flex w-full justify-center rounded-full bg-[#52765B] py-3.5 text-sm font-semibold text-white no-underline">متابعة التسوق</Link></>:failed?<><X className="mx-auto mb-4 rounded-full bg-[#f6e5dc] p-2 text-[#9c604a]" size={48}/><h1 className="serif text-3xl text-[#314b39]">تعذر تأكيد الدفع</h1><p role="alert" className="mt-3 text-sm leading-7 text-[#68705b]">{!sessionId?'لم نجد رقم جلسة الدفع في الرابط. لم نعرض رسالة نجاح.':'لم نتمكن من تأكيد الدفع. لم يتم عرض رسالة نجاح، ويمكنك العودة إلى المتجر للتحقق.'}</p><Link href="/" className="mt-6 inline-flex w-full justify-center rounded-full border border-[#52765B] py-3.5 text-sm font-semibold text-[#52765B] no-underline">العودة إلى المتجر</Link></>:<><div className="mx-auto mb-4 h-12 w-12 animate-spin rounded-full border-4 border-[#d7d0bc] border-t-[#52765B]"/><h1 className="serif text-3xl text-[#314b39]">جارٍ تأكيد الدفع</h1><p role="status" className="mt-3 text-sm leading-7 text-[#68705b]">نتحقق من تأكيد Stripe وحفظ الطلب قبل عرض رسالة النجاح.</p></>}
+        {confirmed&&payment.data?<><Check className="mx-auto mb-4 rounded-full bg-[#D5DF79] p-2 text-[#314b39]" size={48}/><h1 className="serif text-4xl text-[#314b39]">تم الدفع ✓</h1><p className="mt-3 text-sm leading-7 text-[#68705b]">تم تأكيد الدفع وحفظ طلبك بنجاح.</p><div className="mx-auto mt-5 max-w-sm space-y-2 rounded-2xl bg-[#f6f0dc] p-4 text-sm"><p className="font-semibold text-[#314b39]">رقم الطلب {payment.data.order.id}</p><p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(payment.data.order.originalTotal)}</span></p><p className="flex justify-between gap-3 text-[#9c604a]"><span>الخصم</span><span>−{money(payment.data.order.discountAmount)}</span></p><p className="flex justify-between gap-3 border-t border-[#ded7c3] pt-2 font-semibold text-[#314b39]"><span>الإجمالي المدفوع</span><span>{money(payment.data.order.finalTotal)}</span></p></div>{trackingToken&&<Link href={guestTrackingHref(trackingToken)} onClick={()=>sessionStorage.removeItem(`ghiras-guest-order-tracking:${sessionId}`)} className="mt-5 inline-flex w-full justify-center rounded-full bg-[#52765B] px-5 py-3.5 text-sm font-semibold text-white no-underline">احفظ رابط متابعة طلبك</Link>}<Link href="/shop" className="mt-3 inline-flex w-full justify-center rounded-full border border-[#52765B] py-3.5 text-sm font-semibold text-[#52765B] no-underline">متابعة التسوق</Link></>:failed?<><X className="mx-auto mb-4 rounded-full bg-[#f6e5dc] p-2 text-[#9c604a]" size={48}/><h1 className="serif text-3xl text-[#314b39]">تعذر تأكيد الدفع</h1><p role="alert" className="mt-3 text-sm leading-7 text-[#68705b]">{!sessionId?'لم نجد رقم جلسة الدفع في الرابط. لم نعرض رسالة نجاح.':'لم نتمكن من تأكيد الدفع. لم يتم عرض رسالة نجاح، ويمكنك العودة إلى المتجر للتحقق.'}</p><Link href="/" className="mt-6 inline-flex w-full justify-center rounded-full border border-[#52765B] py-3.5 text-sm font-semibold text-[#52765B] no-underline">العودة إلى المتجر</Link></>:<><div className="mx-auto mb-4 h-12 w-12 animate-spin rounded-full border-4 border-[#d7d0bc] border-t-[#52765B]"/><h1 className="serif text-3xl text-[#314b39]">جارٍ تأكيد الدفع</h1><p role="status" className="mt-3 text-sm leading-7 text-[#68705b]">نتحقق من تأكيد Stripe وحفظ الطلب قبل عرض رسالة النجاح.</p></>}
       </section>
     </main>
     <Footer/>
   </>;
+}
+
+function GuestOrderTrackingPage() {
+  const token = new URLSearchParams(window.location.hash.slice(1)).get('token')||'';
+  const tracking = useTrackGuestOrder(
+    {token:token||'missing-token'},
+    {query:{enabled:Boolean(token),retry:false,staleTime:0}},
+  );
+
+  return <><Header/><main className="page-wrap min-h-[60vh] py-12 md:py-16" dir="rtl">
+    <section className="mx-auto max-w-[720px]">
+      <p className="eyebrow mb-2 text-[#E68A6B]">متابعة طلب الضيف</p>
+      <h1 className="serif text-4xl text-[#314b39]">حالة طلبك</h1>
+      {!token?<div role="alert" className="mt-6 rounded-2xl bg-[#f6f0dc] p-6 text-sm leading-7 text-[#68705b]">أدخل رابط المتابعة الكامل الذي وصلك بعد إتمام الطلب.</div>
+      :tracking.isLoading?<div role="status" className="mt-6 h-44 animate-pulse rounded-3xl bg-[#e9e2d1]"/>
+      :tracking.isError||!tracking.data?<div role="alert" className="mt-6 rounded-2xl bg-[#f6f0dc] p-6 text-sm leading-7 text-[#9c604a]">رابط المتابعة غير صالح أو انتهت صلاحيته. استخدم الرابط الذي استلمته بعد إتمام الطلب.</div>
+      :<GuestOrderDetails order={tracking.data}/>}
+      <Link href="/shop" className="mt-6 inline-flex rounded-full border border-[#52765B] px-6 py-3 text-sm font-semibold text-[#52765B] no-underline">العودة إلى المتجر</Link>
+    </section>
+  </main><Footer/></>;
+}
+
+function GuestOrderDetails({order}:{order:GuestTrackedOrder}) {
+  return <article className="mt-6 rounded-3xl border border-[#ded7c3] bg-[#f9f5e9] p-5 sm:p-7">
+    <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#ded7c3] pb-5">
+      <div><p className="font-semibold text-[#314b39]">طلب رقم {order.id}</p><p className="mt-1 text-xs text-[#777a64]">{new Date(order.createdAt).toLocaleDateString('ar-KW')}</p></div>
+      <span className="rounded-full bg-[#e8ead2] px-3 py-1.5 text-xs font-semibold text-[#405844]">{orderStatusLabel(order.status)}</span>
+    </div>
+    <p className="mt-4 text-sm text-[#68705b]">حالة الدفع: {paymentStatusLabel(order.paymentStatus)}</p>
+    <div className="mt-5 border-t border-[#ded7c3] pt-4">
+      <h2 className="font-semibold text-[#314b39]">عنوان التوصيل</h2>
+      <p className="mt-2 text-sm leading-7 text-[#68705b]">{order.city}، {order.address}</p>
+    </div>
+    <div className="mt-5 border-t border-[#ded7c3] pt-4">
+      <h2 className="font-semibold text-[#314b39]">المنتجات</h2>
+      <div className="mt-2 divide-y divide-[#ded7c3]">
+        {order.items.map((item,index)=><div key={`${item.productId}-${index}`} className="flex items-center justify-between gap-4 py-3 text-sm">
+          <span className="min-w-0">{item.name} × {item.quantity}</span>
+          <span className="shrink-0 text-[#52765B]">{money(item.unitPrice*item.quantity)}</span>
+        </div>)}
+      </div>
+    </div>
+  </article>;
 }
 
 function SignInPage() {
@@ -1416,6 +1473,7 @@ function RouterContent(){
   return <ErrorBoundary resetKey={location}><StoreProvider><Switch>
     <Route path="/" component={HomeRedirect}/>
     <Route path="/success" component={StripeSuccessPage}/>
+    <Route path="/order-tracking" component={GuestOrderTrackingPage}/>
     <Route path="/shop" component={ShopPage}/>
     <Route path="/product/:id" component={ProductPage}/>
     <Route path="/guide/:slug" component={GuideArticlePage}/>

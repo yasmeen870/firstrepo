@@ -130,6 +130,7 @@ router.post("/orders/checkout-session", async (req, res): Promise<void> => {
   }
 
   const { order, orderItems } = created;
+  const trackingToken = created.trackingToken;
   let stripe: Awaited<ReturnType<typeof getUncachableStripeClient>> | undefined;
   let sessionId: string | undefined;
 
@@ -178,7 +179,11 @@ router.post("/orders/checkout-session", async (req, res): Promise<void> => {
           order_id: String(order.id),
           user_id: order.userId ?? "",
         },
-        success_url: `${origin}/success?session_id={CHECKOUT_SESSION_ID}`,
+        success_url:
+          `${origin}/success?session_id={CHECKOUT_SESSION_ID}` +
+          (trackingToken
+            ? `&tracking_token=${encodeURIComponent(trackingToken)}`
+            : ""),
         cancel_url: `${origin}/?stripe_checkout=cancelled&order_id=${order.id}&cancel_token=${encodeURIComponent(order.stripeCancelToken ?? "")}`,
         expires_at:
           Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_LIFETIME_SECONDS,
@@ -214,6 +219,7 @@ router.post("/orders/checkout-session", async (req, res): Promise<void> => {
         checkoutUrl: session.url,
         sessionId: session.id,
         orderId: order.id,
+        trackingToken,
       }),
     );
   } catch (error) {

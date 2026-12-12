@@ -177,6 +177,29 @@ export interface Order {
   discountAmount: number;
   finalTotal: number;
   confirmationEmailStatus?: OrderConfirmationEmailStatus;
+  /** @nullable */
+  trackingToken?: string | null;
+  createdAt: string;
+}
+
+export type GuestTrackedOrderPaymentStatus = typeof GuestTrackedOrderPaymentStatus[keyof typeof GuestTrackedOrderPaymentStatus];
+
+
+export const GuestTrackedOrderPaymentStatus = {
+  'not-required': 'not-required',
+  pending: 'pending',
+  paid: 'paid',
+  failed: 'failed',
+} as const;
+
+export interface GuestTrackedOrder {
+  id: number;
+  status: string;
+  paymentStatus: GuestTrackedOrderPaymentStatus;
+  paymentMethod: string;
+  city: string;
+  address: string;
+  items: OrderItem[];
   createdAt: string;
 }
 
@@ -216,6 +239,8 @@ export interface StripeCheckoutSession {
   checkoutUrl: string;
   sessionId: string;
   orderId: number;
+  /** @nullable */
+  trackingToken: string | null;
 }
 
 export type StripeCheckoutStatusPaymentStatus = typeof StripeCheckoutStatusPaymentStatus[keyof typeof StripeCheckoutStatusPaymentStatus];
@@ -284,6 +309,13 @@ export const ListProductsSort = {
   'price-desc': 'price-desc',
   rating: 'rating',
 } as const;
+
+export type TrackGuestOrderParams = {
+/**
+ * @pattern ^[A-Za-z0-9_-]{43}$
+ */
+token: string;
+};
 
 export type GetStripeCheckoutStatusParams = {
 /**

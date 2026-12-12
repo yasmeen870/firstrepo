@@ -6,6 +6,8 @@ import {
   GetOrderParams,
   GetOrderResponse,
   ListOrdersResponse,
+  TrackGuestOrderQueryParams,
+  TrackGuestOrderResponse,
 } from "@workspace/api-zod";
 import {
   db,
@@ -18,6 +20,10 @@ import {
   OrderCreationError,
 } from "../lib/order-creation";
 import { getRequestAuth } from "../lib/supabase-auth";
+import {
+  hashGuestOrderTrackingToken,
+  isGuestOrderTrackingCredentialActive,
+} from "../lib/guest-order-tracking";
 import {
   buildCustomerOrderEmail,
   buildStoreOrderEmail,
@@ -54,8 +60,9 @@ router.post("/orders", async (req, res): Promise<void> => {
   const userId = getOrderUserId(requestAuth);
   let order: typeof ordersTable.$inferSelect;
   let orderItems: StoredOrderItem[];
+  let createdTrackingToken: string | null;
   try {
-    ({ order, orderItems } = await createOrderRecord({
+    ({ order, orderItems, trackingToken: createdTrackingToken } = await createOrderRecord({
       input: parsed.data,
       userId,
       paymentMethod: "cash-on-delivery",
@@ -114,7 +121,66 @@ router.post("/orders", async (req, res): Promise<void> => {
   res.status(201).json(CreateOrderResponse.parse({
     ...toOrderResponse(order),
     confirmationEmailStatus: confirmationEmailSent ? "sent" : "failed",
+    trackingToken: createdTrackingToken,
   }));
+});
+
+router.get("/orders/track", async (req, res): Promise<void> => {
+  res.set("Cache-Control", "no-store");
+  const parsed = TrackGuestOrderQueryParams.safeParse({
+    token: req.query.token,
+  });
+  if (!parsed.success) {
+    res.status(404).json({ error: "رابط المتابعة غير صالح أو انتهت صلاحيته." });
+    return;
+  }
+  const tokenHash = hashGuestOrderTrackingToken(parsed.data.token);
+  if (!tokenHash) {
+    res.status(404).json({ error: "رابط المتابعة غير صالح أو انتهت صلاحيته." });
+    return;
+  }
+
+  const [order] = await db
+    .select({
+      id: ordersTable.id,
+      status: ordersTable.status,
+      paymentStatus: ordersTable.paymentStatus,
+      paymentMethod: ordersTable.paymentMethod,
+      city: ordersTable.city,
+      address: ordersTable.address,
+      items: ordersTable.items,
+      createdAt: ordersTable.createdAt,
+      guestTrackingTokenHash: ordersTable.guestTrackingTokenHash,
+      guestTrackingExpiresAt: ordersTable.guestTrackingExpiresAt,
+    })
+    .from(ordersTable)
+    .where(eq(ordersTable.guestTrackingTokenHash, tokenHash))
+    .limit(1);
+
+  if (
+    !order ||
+    !isGuestOrderTrackingCredentialActive(
+      parsed.data.token,
+      order.guestTrackingTokenHash,
+      order.guestTrackingExpiresAt,
+    )
+  ) {
+    res.status(404).json({ error: "رابط المتابعة غير صالح أو انتهت صلاحيته." });
+    return;
+  }
+
+  res.json(
+    TrackGuestOrderResponse.parse({
+      id: order.id,
+      status: order.status,
+      paymentStatus: order.paymentStatus,
+      paymentMethod: order.paymentMethod,
+      city: order.city,
+      address: order.address,
+      items: order.items as StoredOrderItem[],
+      createdAt: order.createdAt,
+    }),
+  );
 });
 
 router.get("/orders", async (req, res): Promise<void> => {

@@ -29,6 +29,7 @@ import type {
   GardeningChatInput,
   GardeningChatResponse,
   GetStripeCheckoutStatusParams,
+  GuestTrackedOrder,
   HealthStatus,
   ListProductsParams,
   Order,
@@ -39,7 +40,8 @@ import type {
   StripeCheckoutCancelStatus,
   StripeCheckoutOrderInput,
   StripeCheckoutSession,
-  StripeCheckoutStatus
+  StripeCheckoutStatus,
+  TrackGuestOrderParams
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -669,6 +671,114 @@ export const useCreateOrder = <TError = ErrorType<void>,
       > => {
       return useMutation(getCreateOrderMutationOptions(options), queryClient);
     }
+
+export const getTrackGuestOrderUrl = (params: TrackGuestOrderParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/orders/track?${stringifiedParams}` : `/api/orders/track`
+}
+
+/**
+ * @summary Track a guest order with a temporary bearer token
+ */
+export const trackGuestOrder = async (params: TrackGuestOrderParams, options?: Parameters<typeof customFetch>[1]): Promise<GuestTrackedOrder> => {
+
+  return customFetch<GuestTrackedOrder>(getTrackGuestOrderUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getTrackGuestOrderQueryKey = (params?: TrackGuestOrderParams,) => {
+    return [
+    `/api/orders/track`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getTrackGuestOrderQueryOptions = <TData = Awaited<ReturnType<typeof trackGuestOrder>>, TError = ErrorType<void>>(params: TrackGuestOrderParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof trackGuestOrder>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTrackGuestOrderQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof trackGuestOrder>>> = ({ signal }) => trackGuestOrder(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof trackGuestOrder>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TrackGuestOrderQueryResult = NonNullable<Awaited<ReturnType<typeof trackGuestOrder>>>
+export type TrackGuestOrderQueryError = ErrorType<void>
+
+
+export function useTrackGuestOrder<TData = Awaited<ReturnType<typeof trackGuestOrder>>, TError = ErrorType<void>>(
+ params: TrackGuestOrderParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof trackGuestOrder>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof trackGuestOrder>>,
+          TError,
+          Awaited<ReturnType<typeof trackGuestOrder>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useTrackGuestOrder<TData = Awaited<ReturnType<typeof trackGuestOrder>>, TError = ErrorType<void>>(
+ params: TrackGuestOrderParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof trackGuestOrder>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof trackGuestOrder>>,
+          TError,
+          Awaited<ReturnType<typeof trackGuestOrder>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useTrackGuestOrder<TData = Awaited<ReturnType<typeof trackGuestOrder>>, TError = ErrorType<void>>(
+ params: TrackGuestOrderParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof trackGuestOrder>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Track a guest order with a temporary bearer token
+ */
+
+export function useTrackGuestOrder<TData = Awaited<ReturnType<typeof trackGuestOrder>>, TError = ErrorType<void>>(
+ params: TrackGuestOrderParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof trackGuestOrder>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTrackGuestOrderQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetOrderUrl = (id: number,) => {
 

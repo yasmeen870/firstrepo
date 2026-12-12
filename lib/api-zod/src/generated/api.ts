@@ -148,6 +148,7 @@ export const ListOrdersResponseItem = zod.object({
   "discountAmount": zod.number(),
   "finalTotal": zod.number(),
   "confirmationEmailStatus": zod.enum(['sent', 'failed']).optional(),
+  "trackingToken": zod.string().nullish(),
   "createdAt": zod.coerce.date()
 })
 export const ListOrdersResponse = zod.array(ListOrdersResponseItem)
@@ -215,6 +216,35 @@ export const CreateOrderResponse = zod.object({
   "discountAmount": zod.number(),
   "finalTotal": zod.number(),
   "confirmationEmailStatus": zod.enum(['sent', 'failed']).optional(),
+  "trackingToken": zod.string().nullish(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Track a guest order with a temporary bearer token
+ */
+export const trackGuestOrderQueryTokenRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+
+
+export const TrackGuestOrderQueryParams = zod.object({
+  "token": zod.coerce.string().regex(trackGuestOrderQueryTokenRegExp)
+})
+
+export const TrackGuestOrderResponse = zod.object({
+  "id": zod.int(),
+  "status": zod.string(),
+  "paymentStatus": zod.enum(['not-required', 'pending', 'paid', 'failed']),
+  "paymentMethod": zod.string(),
+  "city": zod.string(),
+  "address": zod.string(),
+  "items": zod.array(zod.object({
+  "productId": zod.string(),
+  "name": zod.string(),
+  "image": zod.string(),
+  "quantity": zod.int(),
+  "unitPrice": zod.number()
+})),
   "createdAt": zod.coerce.date()
 })
 
@@ -249,6 +279,7 @@ export const GetOrderResponse = zod.object({
   "discountAmount": zod.number(),
   "finalTotal": zod.number(),
   "confirmationEmailStatus": zod.enum(['sent', 'failed']).optional(),
+  "trackingToken": zod.string().nullish(),
   "createdAt": zod.coerce.date()
 })
 
@@ -294,7 +325,8 @@ export const CreateStripeCheckoutSessionBody = zod.object({
 export const CreateStripeCheckoutSessionResponse = zod.object({
   "checkoutUrl": zod.url(),
   "sessionId": zod.string(),
-  "orderId": zod.int()
+  "orderId": zod.int(),
+  "trackingToken": zod.string().nullable()
 })
 
 

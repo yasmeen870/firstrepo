@@ -1,5 +1,6 @@
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
+import { createGuestOrderTrackingCredential } from "./guest-order-tracking";
 import {
   db,
   orderItemsTable,
@@ -45,6 +46,7 @@ export async function createOrderRecord(options: {
 }): Promise<{
   order: typeof ordersTable.$inferSelect;
   orderItems: StoredOrderItem[];
+  trackingToken: string | null;
 }> {
   let catalogProducts: Awaited<ReturnType<typeof getCatalog>>["products"];
   try {
@@ -91,6 +93,9 @@ export async function createOrderRecord(options: {
       .reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
       .toFixed(3),
   );
+  const trackingCredential = options.userId
+    ? null
+    : createGuestOrderTrackingCredential();
 
   const order = await db.transaction(async (tx) => {
     if (options.userId) {
@@ -170,6 +175,8 @@ export async function createOrderRecord(options: {
         paymentStatus: options.paymentStatus,
         stripeCancelToken:
           options.paymentMethod === "stripe" ? randomUUID() : null,
+        guestTrackingTokenHash: trackingCredential?.tokenHash ?? null,
+        guestTrackingExpiresAt: trackingCredential?.expiresAt ?? null,
         items: orderItems,
         total: finalTotal,
         originalTotal: roundedOriginalTotal,
@@ -198,7 +205,11 @@ export async function createOrderRecord(options: {
     return createdOrder;
   });
 
-  return { order, orderItems };
+  return {
+    order,
+    orderItems,
+    trackingToken: trackingCredential?.token ?? null,
+  };
 }
 
 export async function getStripeProductLinks(

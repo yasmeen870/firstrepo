@@ -10,4 +10,6 @@ export interface StripeCheckoutSession {
   checkoutUrl: string;
   sessionId: string;
   orderId: number;
+  /** @nullable */
+  trackingToken: string | null;
 }
