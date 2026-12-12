@@ -33,29 +33,42 @@ export function toStripeAedOrderAmount(
   return itemsTotalAed - discountAed;
 }
 
-export function isMatchingPaidSession(input: {
-  session: {
-    status?: unknown;
-    payment_status?: unknown;
-    currency?: unknown;
-    amount_total?: unknown;
-    metadata?: unknown;
-  };
+type StripeSessionForOrder = {
+  status?: unknown;
+  payment_status?: unknown;
+  currency?: unknown;
+  amount_total?: unknown;
+  metadata?: unknown;
+};
+
+type StripeOrderAmounts = {
   orderId: number;
   orderItems: Array<{ unitPrice: number; quantity: number }>;
   discountAmount: number;
-}): boolean {
+};
+
+export function isMatchingStripeSession(
+  input: StripeOrderAmounts & { session: StripeSessionForOrder },
+): boolean {
   const metadata = input.session.metadata;
   const metadataOrderId =
     metadata && typeof metadata === "object" && "order_id" in metadata
       ? (metadata as Record<string, unknown>).order_id
       : null;
   return (
-    input.session.status === "complete" &&
-    input.session.payment_status === "paid" &&
     input.session.currency === STRIPE_CURRENCY &&
     Number(input.session.amount_total) ===
       toStripeAedOrderAmount(input.orderItems, input.discountAmount) &&
     String(metadataOrderId) === String(input.orderId)
+  );
+}
+
+export function isMatchingPaidSession(
+  input: StripeOrderAmounts & { session: StripeSessionForOrder },
+): boolean {
+  return (
+    input.session.status === "complete" &&
+    input.session.payment_status === "paid" &&
+    isMatchingStripeSession(input)
   );
 }

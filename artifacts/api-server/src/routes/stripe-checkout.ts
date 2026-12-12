@@ -8,7 +8,7 @@ import {
   GetStripeCheckoutStatusResponse,
 } from "@workspace/api-zod";
 import { db, ordersTable, type StoredOrderItem } from "@workspace/db";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { getOrderUserId } from "../lib/order-pricing";
 import {
   createOrderRecord,
@@ -18,6 +18,7 @@ import {
 } from "../lib/order-creation";
 import { createAedCheckoutLineItems } from "../lib/stripe-checkout-prices";
 import {
+  isMatchingStripeSession,
   isMatchingPaidSession,
   STRIPE_CURRENCY,
   toStripeAedAmount,
@@ -85,6 +86,51 @@ function getStripeCheckoutErrorMessage(error: unknown): string {
   return "تعذر بدء الدفع بالبطاقة الآن. لم يتم تحصيل أي مبلغ؛ اختر الدفع عند الاستلام أو حاول مجدداً لاحقاً.";
 }
 
+type CheckoutRequest = {
+  customerName: string;
+  email: string;
+  phone: string;
+  city: string;
+  address: string;
+  notes?: string;
+  items: Array<{ productId: string; quantity: number }>;
+};
+
+type PendingStripeOrder = {
+  id: number;
+  customerName: string;
+  email: string;
+  phone: string;
+  city: string;
+  address: string;
+  notes: string | null;
+  items: StoredOrderItem[];
+  discountAmount: number;
+  stripeCheckoutSessionId: string | null;
+};
+
+function matchesCheckoutRequest(
+  order: PendingStripeOrder,
+  input: CheckoutRequest,
+): boolean {
+  const savedItems = order.items
+    .map(({ productId, quantity }) => ({ productId, quantity }))
+    .sort((a, b) => a.productId.localeCompare(b.productId));
+  const requestedItems = input.items
+    .map(({ productId, quantity }) => ({ productId, quantity }))
+    .sort((a, b) => a.productId.localeCompare(b.productId));
+
+  return (
+    order.customerName === input.customerName &&
+    order.email.toLowerCase() === input.email.toLowerCase() &&
+    order.phone === input.phone &&
+    order.city === input.city &&
+    order.address === input.address &&
+    order.notes === (input.notes ?? null) &&
+    JSON.stringify(savedItems) === JSON.stringify(requestedItems)
+  );
+}
+
 router.post("/orders/checkout-session", async (req, res): Promise<void> => {
   const parsed = CreateStripeCheckoutSessionBody.safeParse(req.body);
   if (!parsed.success) {
@@ -98,11 +144,150 @@ router.post("/orders/checkout-session", async (req, res): Promise<void> => {
     return;
   }
 
+  const userId = getOrderUserId(requestAuth);
+  if (userId) {
+    const [pendingOrder] = await db
+      .select({
+        id: ordersTable.id,
+        customerName: ordersTable.customerName,
+        email: ordersTable.email,
+        phone: ordersTable.phone,
+        city: ordersTable.city,
+        address: ordersTable.address,
+        notes: ordersTable.notes,
+        items: ordersTable.items,
+        discountAmount: ordersTable.discountAmount,
+        stripeCheckoutSessionId: ordersTable.stripeCheckoutSessionId,
+      })
+      .from(ordersTable)
+      .where(
+        and(
+          eq(ordersTable.userId, userId),
+          eq(ordersTable.paymentStatus, "pending"),
+          eq(ordersTable.paymentMethod, "stripe"),
+        ),
+      )
+      .orderBy(desc(ordersTable.createdAt))
+      .limit(1);
+
+    if (pendingOrder) {
+      if (!matchesCheckoutRequest(pendingOrder, parsed.data)) {
+        res.status(409).json({
+          error: `لديك طلب دفع معلّق رقم ${pendingOrder.id} ببيانات مختلفة. استخدم السلة والبيانات نفسها لاستئناف الدفع.`,
+        });
+        return;
+      }
+      if (!pendingOrder.stripeCheckoutSessionId) {
+        res.status(409).json({
+          error: `تعذر استعادة جلسة الدفع للطلب ${pendingOrder.id}. لم يتم إنشاء طلب جديد؛ أعد المحاولة لاحقاً.`,
+        });
+        return;
+      }
+
+      try {
+        const stripe = await getUncachableStripeClient();
+        const session = await stripe.checkout.sessions.retrieve(
+          pendingOrder.stripeCheckoutSessionId,
+        );
+        const orderItems = pendingOrder.items as StoredOrderItem[];
+        const sessionMatchesOrder = isMatchingStripeSession({
+          session,
+          orderId: pendingOrder.id,
+          orderItems,
+          discountAmount: Number(pendingOrder.discountAmount),
+        });
+
+        if (!sessionMatchesOrder) {
+          req.log.error(
+            { orderId: pendingOrder.id },
+            "Pending Stripe session does not match its saved order",
+          );
+          res.status(409).json({
+            error: "تعذر التحقق من عملية الدفع المعلّقة. لم يتم إنشاء طلب جديد.",
+          });
+          return;
+        }
+
+        if (session.status === "open" && session.url) {
+          req.log.info(
+            { orderId: pendingOrder.id },
+            "Reusing existing Stripe checkout session",
+          );
+          res.status(200).json(
+            CreateStripeCheckoutSessionResponse.parse({
+              checkoutUrl: session.url,
+              sessionId: session.id,
+              orderId: pendingOrder.id,
+              trackingToken: null,
+            }),
+          );
+          return;
+        }
+
+        if (isMatchingPaidSession({
+          session,
+          orderId: pendingOrder.id,
+          orderItems,
+          discountAmount: Number(pendingOrder.discountAmount),
+        })) {
+          const successUrl = `${getStoreOrigin()}/success?session_id=${encodeURIComponent(session.id)}`;
+          await db
+            .update(ordersTable)
+            .set({ paymentStatus: "paid", status: "received" })
+            .where(
+              and(
+                eq(ordersTable.id, pendingOrder.id),
+                eq(ordersTable.paymentStatus, "pending"),
+              ),
+            );
+          res.status(200).json(
+            CreateStripeCheckoutSessionResponse.parse({
+              checkoutUrl: successUrl,
+              sessionId: session.id,
+              orderId: pendingOrder.id,
+              trackingToken: null,
+            }),
+          );
+          return;
+        }
+
+        if (session.status === "expired" && session.payment_status === "unpaid") {
+          await db
+            .update(ordersTable)
+            .set({ paymentStatus: "failed", status: "cancelled" })
+            .where(
+              and(
+                eq(ordersTable.id, pendingOrder.id),
+                eq(ordersTable.paymentStatus, "pending"),
+              ),
+            );
+        } else {
+          res.status(409).json({
+            error: `جلسة الدفع للطلب ${pendingOrder.id} غير متاحة للاستئناف حالياً. حدّث الصفحة ثم حاول مجدداً.`,
+          });
+          return;
+        }
+      } catch (error) {
+        req.log.error(
+          {
+            orderId: pendingOrder.id,
+            errorName: error instanceof Error ? error.name : "UnknownError",
+          },
+          "Could not restore pending Stripe checkout session",
+        );
+        res.status(502).json({
+          error: "تعذر فتح جلسة الدفع الحالية. لم يتم إنشاء طلب جديد؛ أعد المحاولة لاحقاً.",
+        });
+        return;
+      }
+    }
+  }
+
   let created: Awaited<ReturnType<typeof createOrderRecord>>;
   try {
     created = await createOrderRecord({
       input: parsed.data,
-      userId: getOrderUserId(requestAuth),
+      userId,
       paymentMethod: "stripe",
       status: "awaiting_payment",
       paymentStatus: "pending",

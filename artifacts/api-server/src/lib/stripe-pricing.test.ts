@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  isMatchingStripeSession,
   isMatchingPaidSession,
   KWD_TO_AED_RATE,
   toStripeAedAmount,
@@ -77,6 +78,34 @@ test("only a complete, paid session with matching order values is accepted", () 
       orderId: 42,
       orderItems: [{ unitPrice: 1, quantity: 2 }],
       discountAmount: 0.6,
+    }),
+    false,
+  );
+});
+
+test("an open checkout session can be safely resumed for its matching order", () => {
+  const session = {
+    status: "open",
+    payment_status: "unpaid",
+    currency: "aed",
+    amount_total: 1200,
+    metadata: { order_id: "17" },
+  };
+  assert.equal(
+    isMatchingStripeSession({
+      session,
+      orderId: 17,
+      orderItems: [{ unitPrice: 1, quantity: 1 }],
+      discountAmount: 0,
+    }),
+    true,
+  );
+  assert.equal(
+    isMatchingStripeSession({
+      session: { ...session, amount_total: 1201 },
+      orderId: 17,
+      orderItems: [{ unitPrice: 1, quantity: 1 }],
+      discountAmount: 0,
     }),
     false,
   );
