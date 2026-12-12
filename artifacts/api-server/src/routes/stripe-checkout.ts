@@ -126,7 +126,7 @@ router.post("/orders/checkout-session", async (req, res): Promise<void> => {
           order_id: String(order.id),
           user_id: order.userId ?? "",
         },
-        success_url: `${origin}/?stripe_checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+        success_url: `${origin}/success?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${origin}/?stripe_checkout=cancelled&order_id=${order.id}&cancel_token=${encodeURIComponent(order.stripeCancelToken ?? "")}`,
         expires_at:
           Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_LIFETIME_SECONDS,

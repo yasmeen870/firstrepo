@@ -11,8 +11,10 @@
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
 - `pnpm --filter @workspace/db run push` — apply the Drizzle schema to the configured Supabase database
 - `pnpm --filter @workspace/scripts run migrate-supabase` — seed the initial catalog, preserve existing orders, and apply Supabase RLS policies
+- `pnpm --filter @workspace/scripts run apply-stripe-migration` — apply the targeted, additive Stripe checkout schema migration
 - Required server env: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_POSTGRES_URL`
 - `DATABASE_URL` is retained for the one-time migration source; the live API uses `SUPABASE_POSTGRES_URL`
+- Review Drizzle push plans carefully: this Supabase database contains `profiles` and `favorites` tables not modeled in the Drizzle schema, so a generic push can propose deleting their data.
 
 ## Stack
 

@@ -1,0 +1,1 @@
+- [Supabase schema push safety](supabase-schema-push-safety.md) — inspect destructive Drizzle plans; the live Supabase account has tables missing from the schema definitions.
