@@ -38,6 +38,58 @@ function getStoreOrigin(): string {
   return `https://${host}`;
 }
 
+function getStripeErrorDetails(error: unknown): {
+  searchableText: string;
+  code: string | null;
+  param: string | null;
+} {
+  if (!error || typeof error !== "object") {
+    return { searchableText: String(error).toLowerCase(), code: null, param: null };
+  }
+  const root = error as Record<string, unknown>;
+  const raw =
+    root.raw && typeof root.raw === "object"
+      ? (root.raw as Record<string, unknown>)
+      : {};
+  const values = [root.message, raw.message, root.code, raw.code];
+  return {
+    searchableText: values
+      .filter((value): value is string => typeof value === "string")
+      .join(" ")
+      .toLowerCase(),
+    code:
+      typeof root.code === "string"
+        ? root.code
+        : typeof raw.code === "string"
+          ? raw.code
+          : null,
+    param:
+      typeof root.param === "string"
+        ? root.param
+        : typeof raw.param === "string"
+          ? raw.param
+          : null,
+  };
+}
+
+function getStripeCheckoutErrorMessage(error: unknown): string {
+  const { searchableText, code } = getStripeErrorDetails(error);
+  if (
+    code === "currency_not_supported" ||
+    searchableText.includes("invalid currency") ||
+    searchableText.includes("currency") && searchableText.includes("kwd")
+  ) {
+    return "الدفع بالبطاقة غير متاح حالياً لأن حساب Stripe لا يدعم الدينار الكويتي (KWD). لم يتم تحصيل أي مبلغ؛ اختر الدفع عند الاستلام أو اربط حساب اختبار يدعم KWD.";
+  }
+  if (
+    searchableText.includes("not linked to an active stripe price") ||
+    code === "resource_missing"
+  ) {
+    return "لم تُجهّز أسعار هذه المنتجات في حساب Stripe بعد. لم يتم تحصيل أي مبلغ؛ اختر الدفع عند الاستلام مؤقتاً، ثم أعد مزامنة المنتجات بعد ربط حساب يدعم KWD.";
+  }
+  return "تعذر بدء الدفع بالبطاقة الآن. لم يتم تحصيل أي مبلغ؛ اختر الدفع عند الاستلام أو حاول مجدداً لاحقاً.";
+}
+
 router.post("/orders/checkout-session", async (req, res): Promise<void> => {
   const parsed = CreateStripeCheckoutSessionBody.safeParse(req.body);
   if (!parsed.success) {
@@ -169,6 +221,7 @@ router.post("/orders/checkout-session", async (req, res): Promise<void> => {
       await stripe.checkout.sessions.expire(sessionId).catch(() => undefined);
     }
     await markStripeOrderSessionCreationFailed(order.id).catch(() => undefined);
+    const stripeError = getStripeErrorDetails(error);
     req.log.error(
       {
         orderId: order.id,
@@ -178,11 +231,13 @@ router.post("/orders/checkout-session", async (req, res): Promise<void> => {
             : error instanceof Error
               ? error.name
               : "UnknownError",
+        errorCode: stripeError.code,
+        errorParam: stripeError.param,
       },
       "Stripe checkout session creation failed",
     );
     res.status(502).json({
-      error: "تعذر بدء الدفع الإلكتروني الآن. لم يتم تحصيل أي مبلغ.",
+      error: getStripeCheckoutErrorMessage(error),
     });
   }
 });

@@ -67,6 +67,15 @@ function authErrorMessage(message: string, action: 'login' | 'signup') {
 }
 const authExceptionMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
+function checkoutErrorMessage(error: unknown) {
+  if (error && typeof error === 'object' && 'data' in error) {
+    const data=(error as {data?:unknown}).data;
+    if(data&&typeof data==='object'&&'error' in data&&typeof (data as {error?:unknown}).error==='string') {
+      return (data as {error:string}).error;
+    }
+  }
+  return 'تعذر إتمام الطلب. لم يتم تحصيل أي مبلغ؛ تحقق من اتصالك أو اختر الدفع عند الاستلام.';
+}
 const orderStatusLabel = (status: string) => ({
   awaiting_payment: 'بانتظار الدفع',
   received: 'تم استلام الطلب',
@@ -1046,6 +1055,7 @@ function CartAndCheckout() {
   const {cart,cartOpen,setCartOpen,checkoutOpen,setCheckoutOpen,quantity,setCart}=useShopState();
   const {isLoaded,isSignedIn,user}=useAuth();
   const createOrder=useCreateOrder();
+  const createStripeCheckoutSession=useCreateStripeCheckoutSession();
   const client=useQueryClient();
   const priorOrders=useListOrders({query:{queryKey:getListOrdersQueryKey(),enabled:isLoaded&&isSignedIn,staleTime:0,refetchOnMount:'always'}});
   const [location,setLocation]=useLocation();
@@ -1058,11 +1068,23 @@ function CartAndCheckout() {
   const finalPreview=Number((roundedTotal-discountPreview).toFixed(3));
   const [error,setError]=useState('');
   const [success,setSuccess]=useState<Order|null>(null);
-  const [stripeCheckoutOpen,setStripeCheckoutOpen]=useState(false);
   const [checkoutMode,setCheckoutMode]=useState<'choice'|'guest'|'account'>('choice');
+  const [checkoutStep,setCheckoutStep]=useState<'details'|'payment'>('details');
+  const [checkoutDetails,setCheckoutDetails]=useState<{
+    customerName:string;email:string;phone:string;city:string;address:string;notes:string;
+  }|null>(null);
+  const [paymentMethod,setPaymentMethod]=useState<'cash-on-delivery'|'stripe'|null>(null);
   useEffect(()=>{
     if(isLoaded)setCheckoutMode(isSignedIn?'account':'choice');
   },[isLoaded,isSignedIn]);
+  useEffect(()=>{
+    if(checkoutOpen) {
+      setCheckoutStep('details');
+      setCheckoutDetails(null);
+      setPaymentMethod(null);
+      setError('');
+    }
+  },[checkoutOpen]);
   useEffect(()=>{
     if(cart.length>0)setSuccess(null);
   },[cart.length]);
@@ -1077,98 +1099,120 @@ function CartAndCheckout() {
     setLocation(remainingQuery?`/?${remainingQuery}`:'/',{replace:true});
   },[location,search,setCheckoutOpen,setCartOpen,setLocation]);
   const beginAuthentication=()=>{setCheckoutOpen(false);setCartOpen(false);};
-  const submit=(event:FormEvent<HTMLFormElement>)=>{
+  const continueToPayment=(event:FormEvent<HTMLFormElement>)=>{
     event.preventDefault();setError('');setSuccess(null);
     const form=new FormData(event.currentTarget);
-    createOrder.mutate({data:{
-      customerName:String(form.get('customerName')),email:String(form.get('email')),phone:String(form.get('phone')),
-      city:String(form.get('city')),address:String(form.get('address')),notes:String(form.get('notes')||''),
-      paymentMethod:'cash-on-delivery',items:cart.map(line=>({productId:line.product.id,quantity:line.quantity})),
-       }},{onSuccess:order=>{setSuccess(order);setCart([]);setCartOpen(false);client.invalidateQueries({queryKey:getListOrdersQueryKey()});},onError:()=>setError('تعذر حفظ طلبك الآن. يرجى المحاولة مجدداً.')});
-  };
-  const showCheckoutForm=isLoaded&&(isSignedIn||checkoutMode==='guest');
-  return <>
-    {cartOpen&&<div className="fixed inset-0 z-50 bg-[#1d3025]/35" onMouseDown={e=>{if(e.target===e.currentTarget)setCartOpen(false)}}><aside className="absolute bottom-0 left-0 top-0 flex w-full max-w-[460px] flex-col bg-[#FCFBF7] p-6 shadow-xl" dir="rtl"><div className="flex items-center justify-between border-b border-[#ded7c3] pb-5"><div><h2 className="serif text-3xl">سلتك</h2><p className="mt-1 text-xs text-[#777a64]">{cart.reduce((n,l)=>n+l.quantity,0)} منتجات مختارة</p></div><button onClick={()=>setCartOpen(false)} aria-label="إغلاق السلة" className="rounded-full p-2 hover:bg-[#e9e2d1]"><X/></button></div>
-      <div className="flex-1 overflow-y-auto py-5">{cart.length?cart.map(line=><div key={line.product.id} className="flex gap-4 border-b border-[#e4dcc9] py-4"><img src={line.product.image} alt={line.product.name} className="h-24 w-20 rounded-xl object-cover"/><div className="flex flex-1 flex-col"><p className="font-semibold">{line.product.name}</p><p className="mt-1 text-sm text-[#777a64]">{money(line.product.price)}</p><div className="mt-auto flex items-center justify-between"><div className="flex items-center gap-3 rounded-full border border-[#d7d0bc] px-2 py-1"><button onClick={()=>quantity(line.product.id,-1)} aria-label="تقليل الكمية"><Minus size={13}/></button><span className="text-sm">{line.quantity}</span><button onClick={()=>quantity(line.product.id,1)} aria-label="زيادة الكمية"><Plus size={13}/></button></div><span className="text-sm font-semibold">{money(line.product.price*line.quantity)}</span></div></div></div>):<div className="grid h-full place-items-center text-center"><div><ShoppingBag className="mx-auto mb-3 text-[#52765B]" size={28}/><p className="font-semibold">سلتك تنتظر أول اختيار</p><button onClick={()=>setCartOpen(false)} className="mt-4 text-sm text-[#52765B]">تابع التسوق</button></div></div>}</div>
-      {cart.length>0&&<div className="border-t border-[#ded7c3] pt-5"><div className="mb-1 flex justify-between text-sm"><span>قيمة المنتجات</span><b className="text-[#52765B]">{money(total)}</b></div><p className="mb-4 text-xs text-[#777a64]">تُؤكد رسوم التوصيل بعد إرسال الطلب.</p><button onClick={()=>{setCartOpen(false);setCheckoutOpen(true)}} className="w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC]">متابعة إلى إتمام الطلب</button><button onClick={()=>{setCartOpen(false);setStripeCheckoutOpen(true)}} className="mt-3 w-full rounded-full border border-[#52765B] bg-white py-3.5 text-sm font-semibold text-[#52765B] transition hover:bg-[#e9e7d2]">الدفع الإلكتروني بالبطاقة</button><p className="mt-3 text-center text-xs text-[#777a64]">نقداً عند الاستلام أو ببطاقة بنكية · التوصيل داخل الكويت</p></div>}</aside></div>}
-    {checkoutOpen&&<div className="fixed inset-0 z-[60] grid place-items-center overflow-y-auto bg-[#1d3025]/45 p-4" onMouseDown={e=>{if(e.target===e.currentTarget)setCheckoutOpen(false)}}><section className="my-6 w-full max-w-[650px] rounded-[2rem] bg-[#FCFBF7] p-6 md:p-9" dir="rtl"><div className="flex items-center justify-between border-b border-[#ded7c3] pb-4"><div><p className="eyebrow text-[#E68A6B]">خطوة أخيرة</p><h2 className="serif mt-1 text-3xl">إتمام الطلب</h2></div><button aria-label="إغلاق" onClick={()=>setCheckoutOpen(false)}><X/></button></div>
-        {success?<div className="py-10 text-center"><Check className="mx-auto mb-4 rounded-full bg-[#D5DF79] p-2 text-[#314b39]" size={48}/><h3 className="serif text-3xl">شكراً لطلبك من غراس! 🌱</h3><p className="mt-3 text-sm leading-7 text-[#68705b]">تم استلام طلبك بنجاح.</p><p className="mx-auto mt-1 max-w-md text-sm leading-7 text-[#68705b]">سيتم توصيل طلبك خلال يومين إلى ثلاثة أيام، وسيتم التواصل معك لتأكيد تفاصيل التوصيل.</p><div className="mx-auto mt-5 max-w-md space-y-2 rounded-2xl bg-[#f6f0dc] p-4 text-sm"><p className="font-semibold text-[#314b39]">رقم الطلب {success.id}</p><p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(success.originalTotal)}</span></p><p className="flex justify-between gap-3 text-[#9c604a]"><span>خصم الطلب الأول 30%</span><span>−{money(success.discountAmount)}</span></p><p className="flex justify-between gap-3 border-t border-[#ded7c3] pt-2 font-semibold text-[#314b39]"><span>الإجمالي النهائي</span><span>{money(success.finalTotal)}</span></p></div><p className="mx-auto mt-3 max-w-md text-xs leading-6 text-[#68705b]">{success.confirmationEmailStatus==='sent'?'أرسلنا رسالة تأكيد الطلب إلى بريدك الإلكتروني.':'تم حفظ طلبك، لكن تعذر إرسال رسالة التأكيد بالبريد حالياً.'}</p></div>:<>
-           {!isLoaded?<div className="mt-5 rounded-2xl bg-[#f6f0dc] p-5 text-center text-sm text-[#68705b]" role="status">جارٍ تحميل خيارات الحساب...</div>:isSignedIn?<div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#e9e7d2] p-4 text-sm"><span className="font-semibold text-[#314b39]">المتابعة بحسابك</span><span className="text-[#68705b]" dir="ltr">{user?.email}</span></div>:<div className="mt-5 rounded-2xl border border-[#ded7c3] bg-[#f8f5eb] p-4"><p className="text-sm font-semibold text-[#314b39]">اختر طريقة إتمام الطلب</p>{checkoutMode==='guest'?<div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-xs leading-6 text-[#68705b]">تتابع كضيف، ويمكنك تسجيل الدخول أو إنشاء حساب بدلاً من ذلك.</p><button type="button" onClick={()=>setCheckoutMode('choice')} className="text-xs font-semibold text-[#52765B] underline underline-offset-4">تغيير الطريقة</button></div>:<div className="mt-3 grid gap-2 sm:grid-cols-3"><button type="button" onClick={()=>setCheckoutMode('guest')} className="rounded-xl bg-[#52765B] px-3 py-3 text-sm font-semibold text-white transition hover:bg-[#405e48]">المتابعة كضيف</button><Link href="/sign-in?resumeCheckout=1" onClick={beginAuthentication} className="rounded-xl border border-[#52765B] px-3 py-3 text-center text-sm font-semibold text-[#52765B] no-underline transition hover:bg-[#e9e7d2]">تسجيل الدخول</Link><Link href="/sign-up?resumeCheckout=1" onClick={beginAuthentication} className="rounded-xl border border-[#d8a08c] px-3 py-3 text-center text-sm font-semibold text-[#9c604a] no-underline transition hover:bg-[#fbede7]">إنشاء حساب</Link></div>}{checkoutMode==='guest'&&<div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs"><Link href="/sign-in?resumeCheckout=1" onClick={beginAuthentication} className="text-[#52765B] underline underline-offset-4">تسجيل الدخول</Link><Link href="/sign-up?resumeCheckout=1" onClick={beginAuthentication} className="text-[#9c604a] underline underline-offset-4">إنشاء حساب جديد</Link></div>}</div>}
-            {showCheckoutForm&&<form onSubmit={submit} className="mt-5"><div className="mb-5 rounded-2xl bg-[#e9e7d2] p-4"><div className="flex justify-between text-sm"><span>عدد المنتجات: {cart.reduce((n,l)=>n+l.quantity,0)}</span><b>{money(total)}</b></div><div className="mt-3 space-y-2 border-t border-[#d7d0bc] pt-3 text-sm"><p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(total)}</span></p>{isSignedIn&&priorOrders.isLoading?<p role="status" className="text-xs text-[#68705b]">جارٍ التحقق من أهلية خصم الطلب الأول…</p>:isSignedIn&&priorOrders.isError?<p role="status" className="text-xs text-[#68705b]">سيتحقق الخادم من أهلية الخصم عند تأكيد الطلب.</p>:firstOrderEligible?<><p className="flex justify-between gap-3 font-semibold text-[#9c604a]"><span>خصم الطلب الأول 30%</span><span>−{money(discountPreview)}</span></p><p className="flex justify-between gap-3 border-t border-[#d7d0bc] pt-2 font-semibold text-[#314b39]"><span>الإجمالي بعد الخصم</span><span>{money(finalPreview)}</span></p></>:isSignedIn?<p className="text-xs text-[#68705b]">خصم 30% مخصص لأول طلب بالحساب، وقد استُخدم هذا العرض من قبل.</p>:<p className="text-xs leading-6 text-[#68705b]">خصم 30% لأول طلب متاح للعملاء المسجّلين فقط. سجّل الدخول أو أنشئ حساباً للاستفادة منه.</p>}</div><p className="mt-3 text-xs text-[#68705b]">قيمة المنتجات قبل رسوم التوصيل · الدفع نقداً عند الاستلام فقط</p></div><div className="grid gap-4 sm:grid-cols-2">{[['customerName','الاسم الكامل','text'],['email','البريد الإلكتروني','email'],['phone','رقم الهاتف','tel'],['city','المدينة','text']].map(([name,label,type])=><label key={name} className="text-xs font-semibold">{label}<input required name={name} type={type} defaultValue={name==='customerName'?getUserFullName(user):name==='email'?user?.email||'':undefined} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>)}</div><label className="mt-4 block text-xs font-semibold">العنوان بالتفصيل<textarea required name="address" minLength={5} rows={3} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label><label className="mt-4 block text-xs font-semibold">ملاحظات (اختياري)<textarea name="notes" rows={2} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>{error&&<p role="alert" className="mt-4 text-sm text-[#b45c45]">{error}</p>}<button disabled={createOrder.isPending||cart.length===0||(isSignedIn&&priorOrders.isLoading)} className="mt-6 w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC] disabled:opacity-60">{createOrder.isPending?'جارٍ تأكيد الطلب...':isSignedIn&&priorOrders.isLoading?'جارٍ التحقق من الخصم…':'تأكيد الطلب'}</button></form>}
-        </>}
-    </section></div>}
-    {stripeCheckoutOpen&&<StripeOnlineCheckoutDialog cart={cart} user={user} isSignedIn={isSignedIn} priorOrders={priorOrders.data||[]} onClose={()=>setStripeCheckoutOpen(false)}/>}
-    <StripeReturnDialog/>
-  </>;
-}
-
-function StripeOnlineCheckoutDialog(props:{
-  cart:CartLine[];
-  user:ReturnType<typeof useAuth>["user"];
-  isSignedIn:boolean;
-  priorOrders:Order[];
-  onClose:()=>void;
-}) {
-  const checkout=useCreateStripeCheckoutSession();
-  const subtotal=Number(props.cart.reduce((sum,line)=>sum+line.product.price*line.quantity,0).toFixed(3));
-  const firstOrderEligible=props.isSignedIn&&
-    props.priorOrders.every(order=>order.paymentStatus==='failed');
-  const discount=firstOrderEligible
-    ?Math.round(Math.round(subtotal*1000)*30/100)/1000
-    :0;
-  const finalTotal=Number((subtotal-discount).toFixed(3));
-  const [error,setError]=useState('');
-
-  const submit=(event:FormEvent<HTMLFormElement>)=>{
-    event.preventDefault();
-    setError('');
-    const form=new FormData(event.currentTarget);
-    checkout.mutate({data:{
+    setCheckoutDetails({
       customerName:String(form.get('customerName')||'').trim(),
       email:String(form.get('email')||'').trim(),
       phone:String(form.get('phone')||'').trim(),
       city:String(form.get('city')||'').trim(),
       address:String(form.get('address')||'').trim(),
       notes:String(form.get('notes')||'').trim(),
-      items:props.cart.map(line=>({productId:line.product.id,quantity:line.quantity})),
-    }},{onSuccess:session=>{
-      window.location.assign(session.checkoutUrl);
-    },onError:()=>{
-      setError('تعذر إنشاء رابط الدفع الآن. لم يتم تحصيل أي مبلغ، ويمكنك المحاولة مجدداً.');
-    }});
+    });
+    setPaymentMethod(null);
+    setCheckoutStep('payment');
   };
-
-  return <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-[#1d3025]/50 p-4" onMouseDown={event=>{if(event.target===event.currentTarget)props.onClose()}}>
-    <section className="my-6 w-full max-w-[650px] rounded-[2rem] bg-[#FCFBF7] p-6 md:p-9" dir="rtl">
-      <div className="flex items-center justify-between border-b border-[#ded7c3] pb-4">
-        <div><p className="eyebrow text-[#E68A6B]">دفع آمن عبر Stripe</p><h2 className="serif mt-1 text-3xl text-[#314b39]">بيانات التوصيل</h2></div>
-        <button type="button" aria-label="إغلاق" onClick={props.onClose}><X/></button>
-      </div>
-      <p className="mt-4 text-sm leading-6 text-[#68705b]">أدخل بياناتك لإنشاء رابط دفع آمن. ستنتقل إلى Stripe لإتمام الدفع بالبطاقة.</p>
-      <form onSubmit={submit} className="mt-5">
-        <div className="mb-5 rounded-2xl bg-[#e9e7d2] p-4">
-          <div className="flex justify-between text-sm"><span>{props.cart.reduce((count,line)=>count+line.quantity,0)} منتجات</span><b>{money(subtotal)}</b></div>
-          <div className="mt-3 space-y-2 border-t border-[#d7d0bc] pt-3 text-sm">
-            <p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(subtotal)}</span></p>
-            {firstOrderEligible?<><p className="flex justify-between gap-3 font-semibold text-[#9c604a]"><span>خصم الطلب الأول 30%</span><span>−{money(discount)}</span></p><p className="flex justify-between gap-3 border-t border-[#d7d0bc] pt-2 font-semibold text-[#314b39]"><span>الإجمالي بعد الخصم</span><span>{money(finalTotal)}</span></p></>:props.isSignedIn?<p className="text-xs text-[#68705b]">خصم الطلب الأول غير متاح لهذا الحساب.</p>:<p className="text-xs leading-6 text-[#68705b]">خصم 30% متاح لأول طلب للعملاء المسجّلين فقط.</p>}
-          </div>
-          <p className="mt-3 text-xs text-[#68705b]">رسوم التوصيل تُؤكد بعد الطلب. لا تُضاف ضرائب تلقائياً حالياً.</p>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="text-xs font-semibold">الاسم الكامل<input required name="customerName" type="text" minLength={2} maxLength={120} defaultValue={getUserFullName(props.user)} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
-          <label className="text-xs font-semibold">البريد الإلكتروني<input required name="email" type="email" maxLength={254} defaultValue={props.user?.email||''} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
-          <label className="text-xs font-semibold">رقم الهاتف<input required name="phone" type="tel" minLength={6} maxLength={32} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
-          <label className="text-xs font-semibold">المدينة<input required name="city" type="text" minLength={2} maxLength={100} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
-        </div>
-        <label className="mt-4 block text-xs font-semibold">العنوان بالتفصيل<textarea required name="address" minLength={5} maxLength={500} rows={3} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
-        <label className="mt-4 block text-xs font-semibold">ملاحظات (اختياري)<textarea name="notes" maxLength={1000} rows={2} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
-        {error&&<p role="alert" className="mt-4 text-sm text-[#b45c45]">{error}</p>}
-        <button type="submit" disabled={checkout.isPending||props.cart.length===0} className="mt-6 w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC] disabled:opacity-60">
-          {checkout.isPending?'جارٍ إنشاء رابط الدفع…':'إنشاء رابط الدفع والمتابعة'}
-        </button>
-      </form>
-    </section>
-  </div>;
+  const submitOrder=(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();setError('');
+    if(!checkoutDetails||!paymentMethod) {
+      setError('أدخل بيانات التوصيل واختر طريقة الدفع للمتابعة.');
+      return;
+    }
+    const orderInput={
+      ...checkoutDetails,
+      items:cart.map(line=>({productId:line.product.id,quantity:line.quantity})),
+    };
+    if(paymentMethod==='stripe') {
+      createStripeCheckoutSession.mutate({data:orderInput},{
+        onSuccess:session=>window.location.assign(session.checkoutUrl),
+        onError:requestError=>setError(checkoutErrorMessage(requestError)),
+      });
+      return;
+    }
+    createOrder.mutate({data:{...orderInput,paymentMethod:'cash-on-delivery'}},{
+      onSuccess:order=>{
+        setSuccess(order);
+        setCart([]);
+        setCartOpen(false);
+        void client.invalidateQueries({queryKey:getListOrdersQueryKey()});
+      },
+      onError:requestError=>setError(checkoutErrorMessage(requestError)),
+    });
+  };
+  const showCheckoutForm=isLoaded&&(isSignedIn||checkoutMode==='guest');
+  const checkoutFieldDefault=(name:string)=>{
+    if(name==='customerName')return checkoutDetails?.customerName||getUserFullName(user);
+    if(name==='email')return checkoutDetails?.email||user?.email||'';
+    if(name==='phone')return checkoutDetails?.phone||'';
+    return checkoutDetails?.city||'';
+  };
+  return <>
+    {cartOpen&&<div className="fixed inset-0 z-50 bg-[#1d3025]/35" onMouseDown={e=>{if(e.target===e.currentTarget)setCartOpen(false)}}><aside className="absolute bottom-0 left-0 top-0 flex w-full max-w-[460px] flex-col bg-[#FCFBF7] p-6 shadow-xl" dir="rtl"><div className="flex items-center justify-between border-b border-[#ded7c3] pb-5"><div><h2 className="serif text-3xl">سلتك</h2><p className="mt-1 text-xs text-[#777a64]">{cart.reduce((n,l)=>n+l.quantity,0)} منتجات مختارة</p></div><button onClick={()=>setCartOpen(false)} aria-label="إغلاق السلة" className="rounded-full p-2 hover:bg-[#e9e2d1]"><X/></button></div>
+      <div className="flex-1 overflow-y-auto py-5">{cart.length?cart.map(line=><div key={line.product.id} className="flex gap-4 border-b border-[#e4dcc9] py-4"><img src={line.product.image} alt={line.product.name} className="h-24 w-20 rounded-xl object-cover"/><div className="flex flex-1 flex-col"><p className="font-semibold">{line.product.name}</p><p className="mt-1 text-sm text-[#777a64]">{money(line.product.price)}</p><div className="mt-auto flex items-center justify-between"><div className="flex items-center gap-3 rounded-full border border-[#d7d0bc] px-2 py-1"><button onClick={()=>quantity(line.product.id,-1)} aria-label="تقليل الكمية"><Minus size={13}/></button><span className="text-sm">{line.quantity}</span><button onClick={()=>quantity(line.product.id,1)} aria-label="زيادة الكمية"><Plus size={13}/></button></div><span className="text-sm font-semibold">{money(line.product.price*line.quantity)}</span></div></div></div>):<div className="grid h-full place-items-center text-center"><div><ShoppingBag className="mx-auto mb-3 text-[#52765B]" size={28}/><p className="font-semibold">سلتك تنتظر أول اختيار</p><button onClick={()=>setCartOpen(false)} className="mt-4 text-sm text-[#52765B]">تابع التسوق</button></div></div>}</div>
+        {cart.length>0&&<div className="border-t border-[#ded7c3] pt-5"><div className="mb-1 flex justify-between text-sm"><span>قيمة المنتجات</span><b className="text-[#52765B]">{money(total)}</b></div><p className="mb-4 text-xs text-[#777a64]">تُؤكد رسوم التوصيل بعد إرسال الطلب.</p><button onClick={()=>{setCartOpen(false);setCheckoutOpen(true)}} className="w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC]">متابعة لإدخال بيانات التوصيل</button><p className="mt-3 text-center text-xs text-[#777a64]">اختر الدفع عند الاستلام أو البطاقة بعد إدخال بيانات التوصيل.</p></div>}</aside></div>}
+    {checkoutOpen&&<div className="fixed inset-0 z-[60] grid place-items-center overflow-y-auto bg-[#1d3025]/45 p-4" onMouseDown={e=>{if(e.target===e.currentTarget)setCheckoutOpen(false)}}><section className="my-6 w-full max-w-[650px] rounded-[2rem] bg-[#FCFBF7] p-6 md:p-9" dir="rtl"><div className="flex items-center justify-between border-b border-[#ded7c3] pb-4"><div><p className="eyebrow text-[#E68A6B]">{checkoutStep==='details'?'الخطوة 1 من 2':'الخطوة 2 من 2'}</p><h2 className="serif mt-1 text-3xl">{success?'تم تأكيد الطلب':checkoutStep==='details'?'بيانات التوصيل':'طريقة الدفع'}</h2></div><button aria-label="إغلاق" onClick={()=>setCheckoutOpen(false)}><X/></button></div>
+        {success?<div className="py-10 text-center"><Check className="mx-auto mb-4 rounded-full bg-[#D5DF79] p-2 text-[#314b39]" size={48}/><h3 className="serif text-3xl">شكراً لطلبك من غراس! 🌱</h3><p className="mt-3 text-sm leading-7 text-[#68705b]">تم استلام طلبك بنجاح.</p><p className="mx-auto mt-1 max-w-md text-sm leading-7 text-[#68705b]">سيتم توصيل طلبك خلال يومين إلى ثلاثة أيام، وسيتم التواصل معك لتأكيد تفاصيل التوصيل.</p><div className="mx-auto mt-5 max-w-md space-y-2 rounded-2xl bg-[#f6f0dc] p-4 text-sm"><p className="font-semibold text-[#314b39]">رقم الطلب {success.id}</p><p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(success.originalTotal)}</span></p><p className="flex justify-between gap-3 text-[#9c604a]"><span>خصم الطلب الأول 30%</span><span>−{money(success.discountAmount)}</span></p><p className="flex justify-between gap-3 border-t border-[#ded7c3] pt-2 font-semibold text-[#314b39]"><span>الإجمالي النهائي</span><span>{money(success.finalTotal)}</span></p></div><p className="mx-auto mt-3 max-w-md text-xs leading-6 text-[#68705b]">{success.confirmationEmailStatus==='sent'?'أرسلنا رسالة تأكيد الطلب إلى بريدك الإلكتروني.':'تم حفظ طلبك، لكن تعذر إرسال رسالة التأكيد بالبريد حالياً.'}</p></div>:<>
+            {showCheckoutForm&&checkoutStep==='details'&&<>
+              <div className="mt-5 rounded-2xl border border-[#ded7c3] bg-[#f8f5eb] p-4">
+                {isSignedIn?<div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="font-semibold text-[#314b39]">المتابعة بحسابك</span><span className="text-[#68705b]" dir="ltr">{user?.email}</span></div>:<>
+                  <p className="text-sm font-semibold text-[#314b39]">طريقة المتابعة</p>
+                  {checkoutMode==='guest'?<div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-xs leading-6 text-[#68705b]">تتابع كضيف، ويمكنك تسجيل الدخول أو إنشاء حساب بدلاً من ذلك.</p><button type="button" onClick={()=>setCheckoutMode('choice')} className="text-xs font-semibold text-[#52765B] underline underline-offset-4">تغيير الطريقة</button></div>:<div className="mt-3 grid gap-2 sm:grid-cols-3"><button type="button" onClick={()=>setCheckoutMode('guest')} className="rounded-xl bg-[#52765B] px-3 py-3 text-sm font-semibold text-white transition hover:bg-[#405e48]">المتابعة كضيف</button><Link href="/sign-in?resumeCheckout=1" onClick={beginAuthentication} className="rounded-xl border border-[#52765B] px-3 py-3 text-center text-sm font-semibold text-[#52765B] no-underline transition hover:bg-[#e9e7d2]">تسجيل الدخول</Link><Link href="/sign-up?resumeCheckout=1" onClick={beginAuthentication} className="rounded-xl border border-[#d8a08c] px-3 py-3 text-center text-sm font-semibold text-[#9c604a] no-underline transition hover:bg-[#fbede7]">إنشاء حساب</Link></div>}
+                  {checkoutMode==='guest'&&<div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs"><Link href="/sign-in?resumeCheckout=1" onClick={beginAuthentication} className="text-[#52765B] underline underline-offset-4">تسجيل الدخول</Link><Link href="/sign-up?resumeCheckout=1" onClick={beginAuthentication} className="text-[#9c604a] underline underline-offset-4">إنشاء حساب جديد</Link></div>}
+                </>}
+              </div>
+              <form onSubmit={continueToPayment} className="mt-5">
+                <div className="mb-5 rounded-2xl bg-[#e9e7d2] p-4">
+                  <div className="flex justify-between text-sm"><span>عدد المنتجات: {cart.reduce((n,line)=>n+line.quantity,0)}</span><b>{money(total)}</b></div>
+                  <div className="mt-3 space-y-2 border-t border-[#d7d0bc] pt-3 text-sm">
+                    <p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(total)}</span></p>
+                    {isSignedIn&&priorOrders.isLoading?<p role="status" className="text-xs text-[#68705b]">جارٍ التحقق من أهلية خصم الطلب الأول…</p>:isSignedIn&&priorOrders.isError?<p role="status" className="text-xs text-[#68705b]">سيتحقق الخادم من أهلية الخصم عند تأكيد الطلب.</p>:firstOrderEligible?<><p className="flex justify-between gap-3 font-semibold text-[#9c604a]"><span>خصم الطلب الأول 30%</span><span>−{money(discountPreview)}</span></p><p className="flex justify-between gap-3 border-t border-[#d7d0bc] pt-2 font-semibold text-[#314b39]"><span>الإجمالي بعد الخصم</span><span>{money(finalPreview)}</span></p></>:isSignedIn?<p className="text-xs text-[#68705b]">خصم 30% مخصص لأول طلب بالحساب، وقد استُخدم هذا العرض من قبل.</p>:<p className="text-xs leading-6 text-[#68705b]">خصم 30% لأول طلب متاح للعملاء المسجّلين فقط. سجّل الدخول أو أنشئ حساباً للاستفادة منه.</p>}
+                  </div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">{[['customerName','الاسم الكامل','text'],['email','البريد الإلكتروني','email'],['phone','رقم الهاتف','tel'],['city','المدينة','text']].map(([name,label,type])=><label key={name} className="text-xs font-semibold">{label}<input required name={name} type={type} defaultValue={checkoutFieldDefault(name)} maxLength={name==='email'?254:name==='phone'?32:name==='city'?100:120} minLength={name==='phone'?6:2} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>)}</div>
+                <label className="mt-4 block text-xs font-semibold">العنوان بالتفصيل<textarea required name="address" minLength={5} maxLength={500} rows={3} defaultValue={checkoutDetails?.address||''} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
+                <label className="mt-4 block text-xs font-semibold">ملاحظات (اختياري)<textarea name="notes" maxLength={1000} rows={2} defaultValue={checkoutDetails?.notes||''} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
+                {error&&<p role="alert" className="mt-4 text-sm text-[#b45c45]">{error}</p>}
+                <button type="submit" disabled={cart.length===0||(isSignedIn&&priorOrders.isLoading)} className="mt-6 w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC] disabled:opacity-60">{isSignedIn&&priorOrders.isLoading?'جارٍ التحقق من الخصم…':'متابعة إلى اختيار طريقة الدفع'}</button>
+              </form>
+            </>}
+            {showCheckoutForm&&checkoutStep==='payment'&&checkoutDetails&&<form onSubmit={submitOrder} className="mt-5">
+              <div className="rounded-2xl border border-[#ded7c3] bg-white p-4 text-sm">
+                <p className="font-semibold text-[#314b39]">بيانات التوصيل</p>
+                <p className="mt-2 text-[#68705b]">{checkoutDetails.customerName} · {checkoutDetails.phone}</p>
+                <p className="mt-1 text-xs leading-5 text-[#68705b]">{checkoutDetails.city}، {checkoutDetails.address}</p>
+              </div>
+              <p className="mt-4 text-xs text-[#68705b]">راجع بيانات التوصيل، ثم اختر طريقة الدفع.</p>
+              <div className="rounded-2xl bg-[#e9e7d2] p-4 text-sm">
+                <div className="flex justify-between"><span>عدد المنتجات: {cart.reduce((count,line)=>count+line.quantity,0)}</span><b>{money(total)}</b></div>
+                <p className="mt-3 flex justify-between border-t border-[#d7d0bc] pt-3"><span>الإجمالي قبل الخصم</span><span>{money(total)}</span></p>
+                {firstOrderEligible&&<p className="mt-2 flex justify-between font-semibold text-[#9c604a]"><span>خصم الطلب الأول 30%</span><span>−{money(discountPreview)}</span></p>}
+                <p className="mt-2 flex justify-between border-t border-[#d7d0bc] pt-2 font-semibold text-[#314b39]"><span>الإجمالي التقديري</span><span>{money(firstOrderEligible?finalPreview:roundedTotal)}</span></p>
+                <p className="mt-2 text-xs text-[#68705b]">رسوم التوصيل النهائية تُؤكد بعد مراجعة الطلب.</p>
+              </div>
+              <div className="mt-5 space-y-3">
+                <p className="text-sm font-semibold text-[#314b39]">اختر طريقة الدفع</p>
+                <label className={`flex cursor-pointer gap-3 rounded-2xl border p-4 transition ${paymentMethod==='cash-on-delivery'?'border-[#52765B] bg-[#eef2e7]':'border-[#ded7c3] bg-white'}`}>
+                  <input required type="radio" name="paymentMethod" value="cash-on-delivery" checked={paymentMethod==='cash-on-delivery'} onChange={()=>{setPaymentMethod('cash-on-delivery');setError('')}} className="mt-1 accent-[#52765B]"/>
+                  <span><span className="block font-semibold text-[#314b39]">الدفع عند الاستلام</span><span className="mt-1 block text-xs leading-5 text-[#68705b]">ادفع للمندوب عند وصول طلبك.</span></span>
+                </label>
+                <label className={`flex cursor-pointer gap-3 rounded-2xl border p-4 transition ${paymentMethod==='stripe'?'border-[#52765B] bg-[#eef2e7]':'border-[#ded7c3] bg-white'}`}>
+                  <input required type="radio" name="paymentMethod" value="stripe" checked={paymentMethod==='stripe'} onChange={()=>{setPaymentMethod('stripe');setError('')}} className="mt-1 accent-[#52765B]"/>
+                  <span><span className="block font-semibold text-[#314b39]">الدفع بالبطاقة البنكية</span><span className="mt-1 block text-xs leading-5 text-[#68705b]">ستنتقل إلى صفحة Stripe الآمنة. إنشاء جلسة الدفع لا يعني تحصيلاً؛ يتأكد الطلب بعد إتمام الدفع هناك.</span></span>
+                </label>
+              </div>
+              {error&&<p role="alert" className="mt-4 rounded-xl bg-[#fbede7] p-3 text-sm text-[#9c604a]">{error}</p>}
+              <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                <button type="button" onClick={()=>{setCheckoutStep('details');setPaymentMethod(null);setError('')}} className="rounded-full border border-[#52765B] py-3.5 text-sm font-semibold text-[#52765B]">تعديل بيانات التوصيل</button>
+                <button type="submit" disabled={!paymentMethod||cart.length===0||createOrder.isPending||createStripeCheckoutSession.isPending} className="rounded-full bg-[#52765B] py-3.5 text-sm font-semibold text-white disabled:opacity-60">
+                  {createOrder.isPending?'جارٍ حفظ الطلب…':createStripeCheckoutSession.isPending?'جارٍ تجهيز الدفع…':paymentMethod==='stripe'?'المتابعة للدفع بالبطاقة':paymentMethod==='cash-on-delivery'?'تأكيد الطلب عند الاستلام':'اختر طريقة الدفع'}
+                </button>
+              </div>
+            </form>}
+        </>}
+    </section></div>}
+    <StripeReturnDialog/>
+  </>;
 }
 
 function StripeReturnDialog() {
