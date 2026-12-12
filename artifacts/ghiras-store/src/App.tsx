@@ -22,6 +22,12 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
+import {
+  experienceLevels,
+  getExperienceLevelHref,
+  getShopLevelFilter,
+} from '@/lib/experience-level-routing';
+
 type CartLine = { product: Product; quantity: number };
 const queryClient = new QueryClient();
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -76,11 +82,11 @@ const paymentStatusLabel = (status: string) => ({
   paid: 'تم الدفع إلكترونياً',
   failed: 'تعذر الدفع',
 }[status] || status);
-const experienceLevels = [
-  { title: 'مبتدئ', level: 'beginner', Icon: Sprout },
-  { title: 'هاوي', level: 'hobbyist', Icon: Leaf },
-  { title: 'محترف', level: 'professional', Icon: Flower2 },
-];
+const experienceLevelIcons = {
+  beginner: Sprout,
+  hobbyist: Leaf,
+  professional: Flower2,
+};
 const cartKey = 'ghiras-cart-v1';
 const wishKey = 'ghiras-wishlist-v1';
 function readStorage<T>(key: string, fallback: T): T {
@@ -636,17 +642,20 @@ function HomePage() {
             <span aria-hidden="true" className="mx-auto mt-3 block h-px w-12 bg-[#E68A6B] sm:mr-0"/>
           </header>
           <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:justify-end sm:gap-2.5">
-            {experienceLevels.map(({ title, level, Icon }) => (
+            {experienceLevels.map(({ title, level }) => {
+              const Icon = experienceLevelIcons[level];
+              return (
               <Link
                 key={level}
-                href={`/shop?level=${level}`}
+                href={getExperienceLevelHref(level)}
                 aria-label={`تصفح منتجات مستوى ${title}`}
                 className="group inline-flex min-w-0 min-h-11 items-center justify-center gap-1.5 rounded-full border border-[#52765B]/35 bg-[#FCFBF7]/90 px-2 py-2.5 text-[13px] font-semibold text-[#314b39] no-underline shadow-[0_4px_10px_rgba(31,53,39,0.08)] transition duration-300 ease-out hover:-translate-y-0.5 hover:border-[#52765B] hover:bg-[#52765B] hover:text-white hover:shadow-[0_8px_16px_rgba(31,53,39,0.16)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E68A6B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#D5DF79] sm:gap-2 sm:px-4 sm:py-3 sm:text-sm"
               >
                 <Icon aria-hidden="true" size={17} strokeWidth={1.8} className="shrink-0 transition-transform duration-300 group-hover:scale-110"/>
                 <span className="whitespace-nowrap">{title}</span>
               </Link>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>
@@ -692,23 +701,17 @@ function ShopPage() {
   const [queryText,setQueryText] = useState(()=>new URLSearchParams(window.location.search).get('q')||'');
   const [category,setCategory] = useState(()=>new URLSearchParams(window.location.search).get('category')||'');
   const [offersOnly,setOffersOnly] = useState(()=>new URLSearchParams(window.location.search).get('collection')==='offers');
-  const [level,setLevel] = useState(()=>{
-    const value=new URLSearchParams(window.location.search).get('level')||'';
-    const aliases:Record<string,string>={'مبتدئ':'beginner','هاوٍ':'hobbyist','محترف':'professional'};
-    return aliases[value]||value;
-  });
+  const [level,setLevel] = useState<string>(()=>getShopLevelFilter(window.location.search));
   const [minPrice,setMinPrice] = useState('');
   const [maxPrice,setMaxPrice] = useState('');
   const [sort,setSort] = useState('featured');
   const [mobileFilters,setMobileFilters] = useState(false);
   useEffect(() => {
     const searchParams = new URLSearchParams(search);
-    const levelValue = searchParams.get('level') || '';
-    const aliases: Record<string, string> = { 'مبتدئ': 'beginner', 'هاوٍ': 'hobbyist', 'محترف': 'professional' };
     setQueryText(searchParams.get('q') || '');
     setCategory(searchParams.get('category') || '');
     setOffersOnly(searchParams.get('collection') === 'offers');
-    setLevel(aliases[levelValue] || levelValue);
+    setLevel(getShopLevelFilter(search));
   }, [search]);
   useEffect(() => {
     const refreshCatalog = () => {
