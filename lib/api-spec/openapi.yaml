@@ -14,6 +14,8 @@ tags:
     description: Store catalog and product discovery
   - name: orders
     description: Customer orders
+  - name: payments
+    description: Stripe checkout and payment status
   - name: gardening-assistant
     description: AI gardening guidance
 paths:
@@ -159,6 +161,80 @@ paths:
           description: Authentication required
         "404":
           description: Order not found
+  /orders/checkout-session:
+    post:
+      operationId: createStripeCheckoutSession
+      tags: [payments]
+      summary: Create a server-priced Stripe Checkout Session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StripeCheckoutOrderInput"
+      responses:
+        "201":
+          description: Stripe Checkout Session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StripeCheckoutSession"
+        "400":
+          description: Invalid order or unavailable product
+        "401":
+          description: Authentication token is invalid
+        "409":
+          description: Another authenticated checkout is still pending
+        "502":
+          description: Stripe Checkout is temporarily unavailable
+  /orders/checkout-status:
+    get:
+      operationId: getStripeCheckoutStatus
+      tags: [payments]
+      summary: Check the status of a Stripe order
+      parameters:
+        - in: query
+          name: sessionId
+          required: true
+          schema:
+            type: string
+            minLength: 10
+            maxLength: 255
+      responses:
+        "200":
+          description: Payment status updated from Stripe webhook data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StripeCheckoutStatus"
+        "400":
+          description: Invalid checkout session identifier
+        "404":
+          description: Checkout order not found
+  /orders/checkout-cancel:
+    post:
+      operationId: cancelStripeCheckoutSession
+      tags: [payments]
+      summary: Expire an unpaid Checkout Session after a customer returns
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StripeCheckoutCancelInput"
+      responses:
+        "200":
+          description: Checkout cancellation or completed payment status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StripeCheckoutCancelStatus"
+        "400":
+          description: Invalid cancellation data
+        "404":
+          description: Checkout order not found
+        "409":
+          description: Checkout session is not ready to cancel
   /gardening-assistant/chat:
     post:
       operationId: sendGardeningChat
@@ -329,6 +405,9 @@ components:
         address: { type: string }
         notes: { type: ["string", "null"] }
         paymentMethod: { type: string }
+        paymentStatus:
+          type: string
+          enum: [not-required, pending, paid, failed]
         status: { type: string }
         items:
           type: array
@@ -342,5 +421,64 @@ components:
           type: string
           enum: [sent, failed]
         createdAt: { type: string, format: date-time }
-      required: [id, customerName, email, phone, city, address, notes, paymentMethod, status, items, total, originalTotal, discountAmount, finalTotal, createdAt]
+      required: [id, customerName, email, phone, city, address, notes, paymentMethod, paymentStatus, status, items, total, originalTotal, discountAmount, finalTotal, createdAt]
+    StripeCheckoutOrderInput:
+      type: object
+      properties:
+        customerName: { type: string, minLength: 2, maxLength: 120 }
+        email: { type: string, format: email, maxLength: 254 }
+        phone: { type: string, minLength: 6, maxLength: 32 }
+        city: { type: string, minLength: 2, maxLength: 100 }
+        address: { type: string, minLength: 5, maxLength: 500 }
+        notes: { type: string, maxLength: 1000 }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 40
+          items:
+            $ref: "#/components/schemas/OrderItemInput"
+      required: [customerName, email, phone, city, address, items]
+    StripeCheckoutSession:
+      type: object
+      properties:
+        checkoutUrl: { type: string, format: uri }
+        sessionId: { type: string }
+        orderId: { type: integer }
+      required: [checkoutUrl, sessionId, orderId]
+    StripeCheckoutStatus:
+      type: object
+      properties:
+        paymentStatus:
+          type: string
+          enum: [pending, paid, failed]
+        order:
+          type: object
+          properties:
+            id: { type: integer }
+            originalTotal: { type: number }
+            discountAmount: { type: number }
+            finalTotal: { type: number }
+          required: [id, originalTotal, discountAmount, finalTotal]
+      required: [paymentStatus, order]
+    StripeCheckoutCancelInput:
+      type: object
+      properties:
+        orderId: { type: integer, minimum: 1 }
+        cancelToken: { type: string, format: uuid }
+      required: [orderId, cancelToken]
+    StripeCheckoutCancelStatus:
+      type: object
+      properties:
+        paymentStatus:
+          type: string
+          enum: [pending, paid, failed]
+        order:
+          type: object
+          properties:
+            id: { type: integer }
+            originalTotal: { type: number }
+            discountAmount: { type: number }
+            finalTotal: { type: number }
+          required: [id, originalTotal, discountAmount, finalTotal]
+      required: [paymentStatus, order]
 

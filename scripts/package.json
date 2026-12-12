@@ -6,6 +6,9 @@
   "scripts": {
     "hello": "tsx ./src/hello.ts",
     "migrate-supabase": "tsx ./src/migrate-supabase.ts",
+    "apply-stripe-migration": "tsx ./src/apply-stripe-migration.ts",
+    "seed-stripe-products": "tsx ./src/seed-stripe-products.ts",
+    "test-stripe-pricing": "tsx --test ../artifacts/api-server/src/lib/stripe-pricing.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {

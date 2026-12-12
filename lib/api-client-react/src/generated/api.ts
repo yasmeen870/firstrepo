@@ -28,12 +28,18 @@ import type {
   ApiError,
   GardeningChatInput,
   GardeningChatResponse,
+  GetStripeCheckoutStatusParams,
   HealthStatus,
   ListProductsParams,
   Order,
   OrderInput,
   Product,
-  Storefront
+  Storefront,
+  StripeCheckoutCancelInput,
+  StripeCheckoutCancelStatus,
+  StripeCheckoutOrderInput,
+  StripeCheckoutSession,
+  StripeCheckoutStatus
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -764,6 +770,290 @@ export function useGetOrder<TData = Awaited<ReturnType<typeof getOrder>>, TError
 
 
 
+
+export const getCreateStripeCheckoutSessionUrl = () => {
+
+
+
+
+  return `/api/orders/checkout-session`
+}
+
+/**
+ * @summary Create a server-priced Stripe Checkout Session
+ */
+export const createStripeCheckoutSession = async (stripeCheckoutOrderInput: StripeCheckoutOrderInput, options?: Parameters<typeof customFetch>[1]): Promise<StripeCheckoutSession> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<StripeCheckoutSession>(getCreateStripeCheckoutSessionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(stripeCheckoutOrderInput)
+  }
+);}
+
+
+
+
+
+export const getCreateStripeCheckoutSessionMutationKey = () => ['createStripeCheckoutSession'] as const;
+
+export const getCreateStripeCheckoutSessionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createStripeCheckoutSession>>, TError,CreateStripeCheckoutSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createStripeCheckoutSession>>, TError,CreateStripeCheckoutSessionMutationVariables, TContext> => {
+
+const mutationKey = getCreateStripeCheckoutSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createStripeCheckoutSession>>, CreateStripeCheckoutSessionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createStripeCheckoutSession(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateStripeCheckoutSessionMutationResult = NonNullable<Awaited<ReturnType<typeof createStripeCheckoutSession>>>
+    export type CreateStripeCheckoutSessionMutationBody = BodyType<StripeCheckoutOrderInput>
+    export type CreateStripeCheckoutSessionMutationError = ErrorType<void>
+    export type CreateStripeCheckoutSessionMutationVariables = {data: BodyType<StripeCheckoutOrderInput>}
+
+    /**
+ * @summary Create a server-priced Stripe Checkout Session
+ */
+export const useCreateStripeCheckoutSession = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createStripeCheckoutSession>>, TError,CreateStripeCheckoutSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createStripeCheckoutSession>>,
+        TError,
+        CreateStripeCheckoutSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateStripeCheckoutSessionMutationOptions(options), queryClient);
+    }
+
+export const getGetStripeCheckoutStatusUrl = (params: GetStripeCheckoutStatusParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/orders/checkout-status?${stringifiedParams}` : `/api/orders/checkout-status`
+}
+
+/**
+ * @summary Check the status of a Stripe order
+ */
+export const getStripeCheckoutStatus = async (params: GetStripeCheckoutStatusParams, options?: Parameters<typeof customFetch>[1]): Promise<StripeCheckoutStatus> => {
+
+  return customFetch<StripeCheckoutStatus>(getGetStripeCheckoutStatusUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetStripeCheckoutStatusQueryKey = (params?: GetStripeCheckoutStatusParams,) => {
+    return [
+    `/api/orders/checkout-status`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetStripeCheckoutStatusQueryOptions = <TData = Awaited<ReturnType<typeof getStripeCheckoutStatus>>, TError = ErrorType<void>>(params: GetStripeCheckoutStatusParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStripeCheckoutStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetStripeCheckoutStatusQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getStripeCheckoutStatus>>> = ({ signal }) => getStripeCheckoutStatus(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getStripeCheckoutStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetStripeCheckoutStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getStripeCheckoutStatus>>>
+export type GetStripeCheckoutStatusQueryError = ErrorType<void>
+
+
+export function useGetStripeCheckoutStatus<TData = Awaited<ReturnType<typeof getStripeCheckoutStatus>>, TError = ErrorType<void>>(
+ params: GetStripeCheckoutStatusParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStripeCheckoutStatus>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStripeCheckoutStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getStripeCheckoutStatus>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetStripeCheckoutStatus<TData = Awaited<ReturnType<typeof getStripeCheckoutStatus>>, TError = ErrorType<void>>(
+ params: GetStripeCheckoutStatusParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStripeCheckoutStatus>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStripeCheckoutStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getStripeCheckoutStatus>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetStripeCheckoutStatus<TData = Awaited<ReturnType<typeof getStripeCheckoutStatus>>, TError = ErrorType<void>>(
+ params: GetStripeCheckoutStatusParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStripeCheckoutStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Check the status of a Stripe order
+ */
+
+export function useGetStripeCheckoutStatus<TData = Awaited<ReturnType<typeof getStripeCheckoutStatus>>, TError = ErrorType<void>>(
+ params: GetStripeCheckoutStatusParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStripeCheckoutStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetStripeCheckoutStatusQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCancelStripeCheckoutSessionUrl = () => {
+
+
+
+
+  return `/api/orders/checkout-cancel`
+}
+
+/**
+ * @summary Expire an unpaid Checkout Session after a customer returns
+ */
+export const cancelStripeCheckoutSession = async (stripeCheckoutCancelInput: StripeCheckoutCancelInput, options?: Parameters<typeof customFetch>[1]): Promise<StripeCheckoutCancelStatus> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<StripeCheckoutCancelStatus>(getCancelStripeCheckoutSessionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(stripeCheckoutCancelInput)
+  }
+);}
+
+
+
+
+
+export const getCancelStripeCheckoutSessionMutationKey = () => ['cancelStripeCheckoutSession'] as const;
+
+export const getCancelStripeCheckoutSessionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelStripeCheckoutSession>>, TError,CancelStripeCheckoutSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelStripeCheckoutSession>>, TError,CancelStripeCheckoutSessionMutationVariables, TContext> => {
+
+const mutationKey = getCancelStripeCheckoutSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelStripeCheckoutSession>>, CancelStripeCheckoutSessionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  cancelStripeCheckoutSession(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelStripeCheckoutSessionMutationResult = NonNullable<Awaited<ReturnType<typeof cancelStripeCheckoutSession>>>
+    export type CancelStripeCheckoutSessionMutationBody = BodyType<StripeCheckoutCancelInput>
+    export type CancelStripeCheckoutSessionMutationError = ErrorType<void>
+    export type CancelStripeCheckoutSessionMutationVariables = {data: BodyType<StripeCheckoutCancelInput>}
+
+    /**
+ * @summary Expire an unpaid Checkout Session after a customer returns
+ */
+export const useCancelStripeCheckoutSession = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelStripeCheckoutSession>>, TError,CancelStripeCheckoutSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof cancelStripeCheckoutSession>>,
+        TError,
+        CancelStripeCheckoutSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelStripeCheckoutSessionMutationOptions(options), queryClient);
+    }
 
 export const getSendGardeningChatUrl = () => {
 

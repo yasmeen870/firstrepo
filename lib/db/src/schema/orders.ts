@@ -40,6 +40,11 @@ export const ordersTable = pgTable(
       .notNull()
       .default("cash-on-delivery"),
     status: varchar("status", { length: 40 }).notNull().default("received"),
+    paymentStatus: varchar("payment_status", { length: 32 })
+      .notNull()
+      .default("not-required"),
+    stripeCheckoutSessionId: text("stripe_checkout_session_id"),
+    stripeCancelToken: uuid("stripe_cancel_token"),
     items: jsonb("items").$type<StoredOrderItem[]>().notNull(),
     total: numeric("total", { precision: 10, scale: 3, mode: "number" }).notNull(),
     originalTotal: numeric("original_total", { precision: 10, scale: 3, mode: "number" }).notNull(),
@@ -51,9 +56,15 @@ export const ordersTable = pgTable(
   },
   (table) => [
     index("orders_user_id_idx").on(table.userId),
+    uniqueIndex("orders_stripe_checkout_session_id_idx")
+      .on(table.stripeCheckoutSessionId)
+      .where(sql`${table.stripeCheckoutSessionId} IS NOT NULL`),
+    uniqueIndex("orders_stripe_cancel_token_idx")
+      .on(table.stripeCancelToken)
+      .where(sql`${table.stripeCancelToken} IS NOT NULL`),
     uniqueIndex("orders_first_order_discount_per_user_idx")
       .on(table.userId)
-      .where(sql`${table.userId} IS NOT NULL AND ${table.discountAmount} > 0`),
+      .where(sql`${table.userId} IS NOT NULL AND ${table.discountAmount} > 0 AND ${table.paymentStatus} <> 'failed'`),
     check(
       "orders_discount_values_check",
       sql`${table.originalTotal} >= 0 AND ${table.discountAmount} >= 0 AND ${table.discountAmount} <= ${table.originalTotal} AND ${table.finalTotal} = ${table.originalTotal} - ${table.discountAmount}`,

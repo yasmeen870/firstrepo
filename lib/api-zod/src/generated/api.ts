@@ -134,6 +134,7 @@ export const ListOrdersResponseItem = zod.object({
   "address": zod.string(),
   "notes": zod.string().nullable(),
   "paymentMethod": zod.string(),
+  "paymentStatus": zod.enum(['not-required', 'pending', 'paid', 'failed']),
   "status": zod.string(),
   "items": zod.array(zod.object({
   "productId": zod.string(),
@@ -200,6 +201,7 @@ export const CreateOrderResponse = zod.object({
   "address": zod.string(),
   "notes": zod.string().nullable(),
   "paymentMethod": zod.string(),
+  "paymentStatus": zod.enum(['not-required', 'pending', 'paid', 'failed']),
   "status": zod.string(),
   "items": zod.array(zod.object({
   "productId": zod.string(),
@@ -233,6 +235,7 @@ export const GetOrderResponse = zod.object({
   "address": zod.string(),
   "notes": zod.string().nullable(),
   "paymentMethod": zod.string(),
+  "paymentStatus": zod.enum(['not-required', 'pending', 'paid', 'failed']),
   "status": zod.string(),
   "items": zod.array(zod.object({
   "productId": zod.string(),
@@ -247,6 +250,96 @@ export const GetOrderResponse = zod.object({
   "finalTotal": zod.number(),
   "confirmationEmailStatus": zod.enum(['sent', 'failed']).optional(),
   "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Create a server-priced Stripe Checkout Session
+ */
+export const createStripeCheckoutSessionBodyCustomerNameMin = 2;
+export const createStripeCheckoutSessionBodyCustomerNameMax = 120;
+
+export const createStripeCheckoutSessionBodyEmailMax = 254;
+
+export const createStripeCheckoutSessionBodyPhoneMin = 6;
+export const createStripeCheckoutSessionBodyPhoneMax = 32;
+
+export const createStripeCheckoutSessionBodyCityMin = 2;
+export const createStripeCheckoutSessionBodyCityMax = 100;
+
+export const createStripeCheckoutSessionBodyAddressMin = 5;
+export const createStripeCheckoutSessionBodyAddressMax = 500;
+
+export const createStripeCheckoutSessionBodyNotesMax = 1000;
+
+export const createStripeCheckoutSessionBodyItemsItemQuantityMax = 99;
+
+export const createStripeCheckoutSessionBodyItemsMax = 40;
+
+
+
+export const CreateStripeCheckoutSessionBody = zod.object({
+  "customerName": zod.string().min(createStripeCheckoutSessionBodyCustomerNameMin).max(createStripeCheckoutSessionBodyCustomerNameMax),
+  "email": zod.email().max(createStripeCheckoutSessionBodyEmailMax),
+  "phone": zod.string().min(createStripeCheckoutSessionBodyPhoneMin).max(createStripeCheckoutSessionBodyPhoneMax),
+  "city": zod.string().min(createStripeCheckoutSessionBodyCityMin).max(createStripeCheckoutSessionBodyCityMax),
+  "address": zod.string().min(createStripeCheckoutSessionBodyAddressMin).max(createStripeCheckoutSessionBodyAddressMax),
+  "notes": zod.string().max(createStripeCheckoutSessionBodyNotesMax).optional(),
+  "items": zod.array(zod.object({
+  "productId": zod.string(),
+  "quantity": zod.int().min(1).max(createStripeCheckoutSessionBodyItemsItemQuantityMax)
+})).min(1).max(createStripeCheckoutSessionBodyItemsMax)
+})
+
+export const CreateStripeCheckoutSessionResponse = zod.object({
+  "checkoutUrl": zod.url(),
+  "sessionId": zod.string(),
+  "orderId": zod.int()
+})
+
+
+/**
+ * @summary Check the status of a Stripe order
+ */
+export const getStripeCheckoutStatusQuerySessionIdMin = 10;
+export const getStripeCheckoutStatusQuerySessionIdMax = 255;
+
+
+
+export const GetStripeCheckoutStatusQueryParams = zod.object({
+  "sessionId": zod.coerce.string().min(getStripeCheckoutStatusQuerySessionIdMin).max(getStripeCheckoutStatusQuerySessionIdMax)
+})
+
+export const GetStripeCheckoutStatusResponse = zod.object({
+  "paymentStatus": zod.enum(['pending', 'paid', 'failed']),
+  "order": zod.object({
+  "id": zod.int(),
+  "originalTotal": zod.number(),
+  "discountAmount": zod.number(),
+  "finalTotal": zod.number()
+})
+})
+
+
+/**
+ * @summary Expire an unpaid Checkout Session after a customer returns
+ */
+
+
+
+export const CancelStripeCheckoutSessionBody = zod.object({
+  "orderId": zod.int().min(1),
+  "cancelToken": zod.uuid()
+})
+
+export const CancelStripeCheckoutSessionResponse = zod.object({
+  "paymentStatus": zod.enum(['pending', 'paid', 'failed']),
+  "order": zod.object({
+  "id": zod.int(),
+  "originalTotal": zod.number(),
+  "discountAmount": zod.number(),
+  "finalTotal": zod.number()
+})
 })
 
 

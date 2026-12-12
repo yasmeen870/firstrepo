@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import {
   CreateOrderBody,
   CreateOrderResponse,
@@ -9,13 +9,14 @@ import {
 } from "@workspace/api-zod";
 import {
   db,
-  orderItemsTable,
   ordersTable,
-  usersTable,
   type StoredOrderItem,
 } from "@workspace/db";
-import { getCatalog } from "../lib/catalog-store";
-import { calculateOrderTotals, getOrderUserId } from "../lib/order-pricing";
+import { getOrderUserId } from "../lib/order-pricing";
+import {
+  createOrderRecord,
+  OrderCreationError,
+} from "../lib/order-creation";
 import { getRequestAuth } from "../lib/supabase-auth";
 import {
   buildCustomerOrderEmail,
@@ -50,128 +51,34 @@ router.post("/orders", async (req, res): Promise<void> => {
     return;
   }
 
-  let catalogProducts: Awaited<ReturnType<typeof getCatalog>>["products"];
-  try {
-    ({ products: catalogProducts } = await getCatalog());
-  } catch (error) {
-    req.log.error(
-      { errorName: error instanceof Error ? error.name : "UnknownError" },
-      "Supabase catalog unavailable while placing an order",
-    );
-    res.status(503).json({ error: "المتجر غير متاح مؤقتًا. حاول مرة أخرى." });
-    return;
-  }
-
-  const requested = new Map<string, number>();
-  for (const item of parsed.data.items) {
-    requested.set(
-      item.productId,
-      (requested.get(item.productId) ?? 0) + item.quantity,
-    );
-  }
-
-  const orderItems: StoredOrderItem[] = [];
-  for (const [productId, quantity] of requested) {
-    const product = catalogProducts.find((item) => item.id === productId);
-    if (!product) {
-      res.status(400).json({ error: "أحد المنتجات لم يعد متاحًا." });
-      return;
-    }
-    if (quantity > product.stock) {
-      res.status(400).json({
-        error: `الكمية المطلوبة من ${product.name} غير متوفرة حاليًا.`,
-      });
-      return;
-    }
-    orderItems.push({
-      productId,
-      name: product.name,
-      image: product.image,
-      quantity,
-      unitPrice: product.price,
-    });
-  }
-
-  const originalTotal = Number(
-    orderItems
-      .reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
-      .toFixed(3),
-  );
   const userId = getOrderUserId(requestAuth);
-
-  const result = await db.transaction(async (tx) => {
-    if (userId) {
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(pg_catalog.hashtextextended(${userId}, 0))`,
-      );
-    }
-    const priorOrders = userId
-      ? await tx
-          .select({ id: ordersTable.id })
-          .from(ordersTable)
-          .where(eq(ordersTable.userId, userId))
-          .limit(1)
-      : [];
-    const { originalTotal: roundedOriginalTotal, discountAmount, finalTotal } =
-      calculateOrderTotals(originalTotal, userId, priorOrders.length > 0);
-
-    if (userId) {
-      await tx
-        .insert(usersTable)
-        .values({
-          id: userId,
-          email: parsed.data.email,
-          fullName: parsed.data.customerName,
-        })
-        .onConflictDoUpdate({
-          target: usersTable.id,
-          set: {
-            email: parsed.data.email,
-            fullName: parsed.data.customerName,
-            updatedAt: new Date(),
+  let order: typeof ordersTable.$inferSelect;
+  let orderItems: StoredOrderItem[];
+  try {
+    ({ order, orderItems } = await createOrderRecord({
+      input: parsed.data,
+      userId,
+      paymentMethod: "cash-on-delivery",
+      status: "received",
+      paymentStatus: "not-required",
+    }));
+  } catch (error) {
+    if (error instanceof OrderCreationError) {
+      if (error.status === 503) {
+        req.log.error(
+          {
+            errorName:
+              error.cause instanceof Error ? error.cause.name : "UnknownError",
           },
-        });
+          "Supabase catalog unavailable while placing an order",
+        );
+      }
+      res.status(error.status).json({ error: error.publicMessage });
+      return;
     }
+    throw error;
+  }
 
-    const [createdOrder] = await tx
-      .insert(ordersTable)
-      .values({
-        userId,
-        customerName: parsed.data.customerName,
-        email: parsed.data.email,
-        phone: parsed.data.phone,
-        city: parsed.data.city,
-        address: parsed.data.address,
-        notes: parsed.data.notes ?? null,
-        paymentMethod: parsed.data.paymentMethod,
-        status: "received",
-        items: orderItems,
-        total: finalTotal,
-        originalTotal: roundedOriginalTotal,
-        discountAmount,
-        finalTotal,
-      })
-      .returning();
-
-    if (!createdOrder) {
-      throw new Error("Order insert did not return a row.");
-    }
-    await tx.insert(orderItemsTable).values(
-      orderItems.map((item, itemIndex) => ({
-        orderId: createdOrder.id,
-        userId,
-        itemIndex,
-        productId: item.productId,
-        productName: item.name,
-        image: item.image,
-        quantity: item.quantity,
-        unitPrice: item.unitPrice,
-      })),
-    );
-    return { order: createdOrder, discountAmount, finalTotal };
-  });
-
-  const { order, discountAmount, finalTotal } = result;
   req.log.info({ orderId: order.id, itemCount: orderItems.length }, "Order placed");
   const emailOrder: OrderEmailData = {
     ...toOrderResponse(order),

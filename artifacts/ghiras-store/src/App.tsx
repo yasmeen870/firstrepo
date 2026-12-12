@@ -1,9 +1,10 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
   getGetProductQueryKey, getGetStorefrontQueryKey, getListOrdersQueryKey, getListProductsQueryKey,
-  useCreateOrder, useGetProduct, useGetStorefront, useListOrders, useListProducts,
-  type ListProductsParams, type Order, type Product,
+  useCancelStripeCheckoutSession, useCreateOrder, useCreateStripeCheckoutSession, useGetStripeCheckoutStatus,
+  useGetProduct, useGetStorefront, useListOrders, useListProducts,
+  type ListProductsParams, type Order, type Product, type StripeCheckoutStatus,
 } from '@workspace/api-client-react';
 import { useAuth, getUserFullName, SupabaseAuthProvider } from '@/lib/auth-context';
 import { loginWithSession, registerWithSession } from '@/lib/auth-flows';
@@ -61,12 +62,19 @@ function authErrorMessage(message: string, action: 'login' | 'signup') {
 const authExceptionMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 const orderStatusLabel = (status: string) => ({
+  awaiting_payment: 'بانتظار الدفع',
   received: 'تم استلام الطلب',
   confirmed: 'تم تأكيد الطلب',
   preparing: 'قيد التجهيز',
   shipped: 'تم شحن الطلب',
   delivered: 'تم التوصيل',
   cancelled: 'ملغي',
+}[status] || status);
+const paymentStatusLabel = (status: string) => ({
+  'not-required': 'الدفع عند الاستلام',
+  pending: 'بانتظار الدفع الإلكتروني',
+  paid: 'تم الدفع إلكترونياً',
+  failed: 'تعذر الدفع',
 }[status] || status);
 const experienceLevels = [
   { title: 'مبتدئ', level: 'beginner', Icon: Sprout },
@@ -852,6 +860,7 @@ type AccountOrderItemRow = {
 type AccountOrderRow = {
   id:number;
   status:string;
+  payment_status:string;
   total:number|string;
   original_total:number|string;
   discount_amount:number|string;
@@ -892,7 +901,7 @@ function AccountPage() {
     void (async()=>{
       const [profileResult,ordersResult]=await Promise.all([
         supabase.from('profiles').select('full_name,email,phone').eq('user_id',user.id).maybeSingle(),
-        supabase.from('orders').select('id,user_id,customer_name,email,phone,city,address,notes,payment_method,status,total,original_total,discount_amount,final_total,created_at,order_items(id,item_index,product_id,product_name,image,quantity,unit_price)').eq('user_id',user.id).order('created_at',{ascending:false}),
+        supabase.from('orders').select('id,user_id,customer_name,email,phone,city,address,notes,payment_method,status,payment_status,total,original_total,discount_amount,final_total,created_at,order_items(id,item_index,product_id,product_name,image,quantity,unit_price)').eq('user_id',user.id).order('created_at',{ascending:false}),
       ]);
       if(!active)return;
       if(profileResult.error){
@@ -988,7 +997,8 @@ function AccountPage() {
           </button>
           {expanded&&<div className="mt-4 border-t border-[#ded7c3] pt-4 text-sm">
             <p className="mb-2 text-[#68705b]">عنوان التوصيل: {order.city}، {order.address}</p>
-            <p className="mb-3 text-[#68705b]">حالة الطلب: {orderStatusLabel(order.status)}</p>
+            <p className="mb-1 text-[#68705b]">حالة الطلب: {orderStatusLabel(order.status)}</p>
+            <p className="mb-3 text-[#68705b]">حالة الدفع: {paymentStatusLabel(order.payment_status)}</p>
             {order.order_items.map(item=><div key={item.id} className="flex items-center justify-between gap-3 border-b border-[#ded7c3]/70 py-3 last:border-0"><span className="min-w-0">{item.product_name} × {item.quantity}</span><span className="shrink-0 text-[#52765B]">{money(Number(item.unit_price)*item.quantity)}</span></div>)}
             <div className="mt-3 space-y-2 border-t border-[#ded7c3] pt-3 text-sm">
               <p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(Number(order.original_total))}</span></p>
@@ -1011,12 +1021,14 @@ function CartAndCheckout() {
   const [location,setLocation]=useLocation();
   const search=useSearch();
   const total=cart.reduce((sum,line)=>sum+line.product.price*line.quantity,0);
-  const firstOrderEligible=isSignedIn&&priorOrders.isSuccess&&(priorOrders.data?.length||0)===0;
+  const firstOrderEligible=isSignedIn&&priorOrders.isSuccess&&
+    (priorOrders.data?.filter(order=>order.paymentStatus!=='failed').length||0)===0;
   const roundedTotal=Number(total.toFixed(3));
   const discountPreview=firstOrderEligible?Math.round(Math.round(roundedTotal*1000)*30/100)/1000:0;
   const finalPreview=Number((roundedTotal-discountPreview).toFixed(3));
   const [error,setError]=useState('');
   const [success,setSuccess]=useState<Order|null>(null);
+  const [stripeCheckoutOpen,setStripeCheckoutOpen]=useState(false);
   const [checkoutMode,setCheckoutMode]=useState<'choice'|'guest'|'account'>('choice');
   useEffect(()=>{
     if(isLoaded)setCheckoutMode(isSignedIn?'account':'choice');
@@ -1048,14 +1060,167 @@ function CartAndCheckout() {
   return <>
     {cartOpen&&<div className="fixed inset-0 z-50 bg-[#1d3025]/35" onMouseDown={e=>{if(e.target===e.currentTarget)setCartOpen(false)}}><aside className="absolute bottom-0 left-0 top-0 flex w-full max-w-[460px] flex-col bg-[#FCFBF7] p-6 shadow-xl" dir="rtl"><div className="flex items-center justify-between border-b border-[#ded7c3] pb-5"><div><h2 className="serif text-3xl">سلتك</h2><p className="mt-1 text-xs text-[#777a64]">{cart.reduce((n,l)=>n+l.quantity,0)} منتجات مختارة</p></div><button onClick={()=>setCartOpen(false)} aria-label="إغلاق السلة" className="rounded-full p-2 hover:bg-[#e9e2d1]"><X/></button></div>
       <div className="flex-1 overflow-y-auto py-5">{cart.length?cart.map(line=><div key={line.product.id} className="flex gap-4 border-b border-[#e4dcc9] py-4"><img src={line.product.image} alt={line.product.name} className="h-24 w-20 rounded-xl object-cover"/><div className="flex flex-1 flex-col"><p className="font-semibold">{line.product.name}</p><p className="mt-1 text-sm text-[#777a64]">{money(line.product.price)}</p><div className="mt-auto flex items-center justify-between"><div className="flex items-center gap-3 rounded-full border border-[#d7d0bc] px-2 py-1"><button onClick={()=>quantity(line.product.id,-1)} aria-label="تقليل الكمية"><Minus size={13}/></button><span className="text-sm">{line.quantity}</span><button onClick={()=>quantity(line.product.id,1)} aria-label="زيادة الكمية"><Plus size={13}/></button></div><span className="text-sm font-semibold">{money(line.product.price*line.quantity)}</span></div></div></div>):<div className="grid h-full place-items-center text-center"><div><ShoppingBag className="mx-auto mb-3 text-[#52765B]" size={28}/><p className="font-semibold">سلتك تنتظر أول اختيار</p><button onClick={()=>setCartOpen(false)} className="mt-4 text-sm text-[#52765B]">تابع التسوق</button></div></div>}</div>
-      {cart.length>0&&<div className="border-t border-[#ded7c3] pt-5"><div className="mb-1 flex justify-between text-sm"><span>قيمة المنتجات</span><b className="text-[#52765B]">{money(total)}</b></div><p className="mb-4 text-xs text-[#777a64]">تُؤكد رسوم التوصيل بعد إرسال الطلب.</p><button onClick={()=>{setCartOpen(false);setCheckoutOpen(true)}} className="w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC]">متابعة إلى إتمام الطلب</button><p className="mt-3 text-center text-xs text-[#777a64]">الدفع نقداً عند الاستلام · التوصيل داخل الكويت</p></div>}</aside></div>}
+      {cart.length>0&&<div className="border-t border-[#ded7c3] pt-5"><div className="mb-1 flex justify-between text-sm"><span>قيمة المنتجات</span><b className="text-[#52765B]">{money(total)}</b></div><p className="mb-4 text-xs text-[#777a64]">تُؤكد رسوم التوصيل بعد إرسال الطلب.</p><button onClick={()=>{setCartOpen(false);setCheckoutOpen(true)}} className="w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC]">متابعة إلى إتمام الطلب</button><button onClick={()=>{setCartOpen(false);setStripeCheckoutOpen(true)}} className="mt-3 w-full rounded-full border border-[#52765B] bg-white py-3.5 text-sm font-semibold text-[#52765B] transition hover:bg-[#e9e7d2]">الدفع الإلكتروني بالبطاقة</button><p className="mt-3 text-center text-xs text-[#777a64]">نقداً عند الاستلام أو ببطاقة بنكية · التوصيل داخل الكويت</p></div>}</aside></div>}
     {checkoutOpen&&<div className="fixed inset-0 z-[60] grid place-items-center overflow-y-auto bg-[#1d3025]/45 p-4" onMouseDown={e=>{if(e.target===e.currentTarget)setCheckoutOpen(false)}}><section className="my-6 w-full max-w-[650px] rounded-[2rem] bg-[#FCFBF7] p-6 md:p-9" dir="rtl"><div className="flex items-center justify-between border-b border-[#ded7c3] pb-4"><div><p className="eyebrow text-[#E68A6B]">خطوة أخيرة</p><h2 className="serif mt-1 text-3xl">إتمام الطلب</h2></div><button aria-label="إغلاق" onClick={()=>setCheckoutOpen(false)}><X/></button></div>
         {success?<div className="py-10 text-center"><Check className="mx-auto mb-4 rounded-full bg-[#D5DF79] p-2 text-[#314b39]" size={48}/><h3 className="serif text-3xl">شكراً لطلبك من غراس! 🌱</h3><p className="mt-3 text-sm leading-7 text-[#68705b]">تم استلام طلبك بنجاح.</p><p className="mx-auto mt-1 max-w-md text-sm leading-7 text-[#68705b]">سيتم توصيل طلبك خلال يومين إلى ثلاثة أيام، وسيتم التواصل معك لتأكيد تفاصيل التوصيل.</p><div className="mx-auto mt-5 max-w-md space-y-2 rounded-2xl bg-[#f6f0dc] p-4 text-sm"><p className="font-semibold text-[#314b39]">رقم الطلب {success.id}</p><p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(success.originalTotal)}</span></p><p className="flex justify-between gap-3 text-[#9c604a]"><span>خصم الطلب الأول 30%</span><span>−{money(success.discountAmount)}</span></p><p className="flex justify-between gap-3 border-t border-[#ded7c3] pt-2 font-semibold text-[#314b39]"><span>الإجمالي النهائي</span><span>{money(success.finalTotal)}</span></p></div><p className="mx-auto mt-3 max-w-md text-xs leading-6 text-[#68705b]">{success.confirmationEmailStatus==='sent'?'أرسلنا رسالة تأكيد الطلب إلى بريدك الإلكتروني.':'تم حفظ طلبك، لكن تعذر إرسال رسالة التأكيد بالبريد حالياً.'}</p></div>:<>
            {!isLoaded?<div className="mt-5 rounded-2xl bg-[#f6f0dc] p-5 text-center text-sm text-[#68705b]" role="status">جارٍ تحميل خيارات الحساب...</div>:isSignedIn?<div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#e9e7d2] p-4 text-sm"><span className="font-semibold text-[#314b39]">المتابعة بحسابك</span><span className="text-[#68705b]" dir="ltr">{user?.email}</span></div>:<div className="mt-5 rounded-2xl border border-[#ded7c3] bg-[#f8f5eb] p-4"><p className="text-sm font-semibold text-[#314b39]">اختر طريقة إتمام الطلب</p>{checkoutMode==='guest'?<div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-xs leading-6 text-[#68705b]">تتابع كضيف، ويمكنك تسجيل الدخول أو إنشاء حساب بدلاً من ذلك.</p><button type="button" onClick={()=>setCheckoutMode('choice')} className="text-xs font-semibold text-[#52765B] underline underline-offset-4">تغيير الطريقة</button></div>:<div className="mt-3 grid gap-2 sm:grid-cols-3"><button type="button" onClick={()=>setCheckoutMode('guest')} className="rounded-xl bg-[#52765B] px-3 py-3 text-sm font-semibold text-white transition hover:bg-[#405e48]">المتابعة كضيف</button><Link href="/sign-in?resumeCheckout=1" onClick={beginAuthentication} className="rounded-xl border border-[#52765B] px-3 py-3 text-center text-sm font-semibold text-[#52765B] no-underline transition hover:bg-[#e9e7d2]">تسجيل الدخول</Link><Link href="/sign-up?resumeCheckout=1" onClick={beginAuthentication} className="rounded-xl border border-[#d8a08c] px-3 py-3 text-center text-sm font-semibold text-[#9c604a] no-underline transition hover:bg-[#fbede7]">إنشاء حساب</Link></div>}{checkoutMode==='guest'&&<div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs"><Link href="/sign-in?resumeCheckout=1" onClick={beginAuthentication} className="text-[#52765B] underline underline-offset-4">تسجيل الدخول</Link><Link href="/sign-up?resumeCheckout=1" onClick={beginAuthentication} className="text-[#9c604a] underline underline-offset-4">إنشاء حساب جديد</Link></div>}</div>}
             {showCheckoutForm&&<form onSubmit={submit} className="mt-5"><div className="mb-5 rounded-2xl bg-[#e9e7d2] p-4"><div className="flex justify-between text-sm"><span>عدد المنتجات: {cart.reduce((n,l)=>n+l.quantity,0)}</span><b>{money(total)}</b></div><div className="mt-3 space-y-2 border-t border-[#d7d0bc] pt-3 text-sm"><p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(total)}</span></p>{isSignedIn&&priorOrders.isLoading?<p role="status" className="text-xs text-[#68705b]">جارٍ التحقق من أهلية خصم الطلب الأول…</p>:isSignedIn&&priorOrders.isError?<p role="status" className="text-xs text-[#68705b]">سيتحقق الخادم من أهلية الخصم عند تأكيد الطلب.</p>:firstOrderEligible?<><p className="flex justify-between gap-3 font-semibold text-[#9c604a]"><span>خصم الطلب الأول 30%</span><span>−{money(discountPreview)}</span></p><p className="flex justify-between gap-3 border-t border-[#d7d0bc] pt-2 font-semibold text-[#314b39]"><span>الإجمالي بعد الخصم</span><span>{money(finalPreview)}</span></p></>:isSignedIn?<p className="text-xs text-[#68705b]">خصم 30% مخصص لأول طلب بالحساب، وقد استُخدم هذا العرض من قبل.</p>:<p className="text-xs leading-6 text-[#68705b]">خصم 30% لأول طلب متاح للعملاء المسجّلين فقط. سجّل الدخول أو أنشئ حساباً للاستفادة منه.</p>}</div><p className="mt-3 text-xs text-[#68705b]">قيمة المنتجات قبل رسوم التوصيل · الدفع نقداً عند الاستلام فقط</p></div><div className="grid gap-4 sm:grid-cols-2">{[['customerName','الاسم الكامل','text'],['email','البريد الإلكتروني','email'],['phone','رقم الهاتف','tel'],['city','المدينة','text']].map(([name,label,type])=><label key={name} className="text-xs font-semibold">{label}<input required name={name} type={type} defaultValue={name==='customerName'?getUserFullName(user):name==='email'?user?.email||'':undefined} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>)}</div><label className="mt-4 block text-xs font-semibold">العنوان بالتفصيل<textarea required name="address" minLength={5} rows={3} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label><label className="mt-4 block text-xs font-semibold">ملاحظات (اختياري)<textarea name="notes" rows={2} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>{error&&<p role="alert" className="mt-4 text-sm text-[#b45c45]">{error}</p>}<button disabled={createOrder.isPending||cart.length===0||(isSignedIn&&priorOrders.isLoading)} className="mt-6 w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC] disabled:opacity-60">{createOrder.isPending?'جارٍ تأكيد الطلب...':isSignedIn&&priorOrders.isLoading?'جارٍ التحقق من الخصم…':'تأكيد الطلب'}</button></form>}
         </>}
     </section></div>}
+    {stripeCheckoutOpen&&<StripeOnlineCheckoutDialog cart={cart} user={user} isSignedIn={isSignedIn} priorOrders={priorOrders.data||[]} onClose={()=>setStripeCheckoutOpen(false)}/>}
+    <StripeReturnDialog/>
   </>;
+}
+
+function StripeOnlineCheckoutDialog(props:{
+  cart:CartLine[];
+  user:ReturnType<typeof useAuth>["user"];
+  isSignedIn:boolean;
+  priorOrders:Order[];
+  onClose:()=>void;
+}) {
+  const checkout=useCreateStripeCheckoutSession();
+  const subtotal=Number(props.cart.reduce((sum,line)=>sum+line.product.price*line.quantity,0).toFixed(3));
+  const firstOrderEligible=props.isSignedIn&&
+    props.priorOrders.every(order=>order.paymentStatus==='failed');
+  const discount=firstOrderEligible
+    ?Math.round(Math.round(subtotal*1000)*30/100)/1000
+    :0;
+  const finalTotal=Number((subtotal-discount).toFixed(3));
+  const [error,setError]=useState('');
+
+  const submit=(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();
+    setError('');
+    const form=new FormData(event.currentTarget);
+    checkout.mutate({data:{
+      customerName:String(form.get('customerName')||'').trim(),
+      email:String(form.get('email')||'').trim(),
+      phone:String(form.get('phone')||'').trim(),
+      city:String(form.get('city')||'').trim(),
+      address:String(form.get('address')||'').trim(),
+      notes:String(form.get('notes')||'').trim(),
+      items:props.cart.map(line=>({productId:line.product.id,quantity:line.quantity})),
+    }},{onSuccess:session=>{
+      window.location.assign(session.checkoutUrl);
+    },onError:()=>{
+      setError('تعذر إنشاء رابط الدفع الآن. لم يتم تحصيل أي مبلغ، ويمكنك المحاولة مجدداً.');
+    }});
+  };
+
+  return <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-[#1d3025]/50 p-4" onMouseDown={event=>{if(event.target===event.currentTarget)props.onClose()}}>
+    <section className="my-6 w-full max-w-[650px] rounded-[2rem] bg-[#FCFBF7] p-6 md:p-9" dir="rtl">
+      <div className="flex items-center justify-between border-b border-[#ded7c3] pb-4">
+        <div><p className="eyebrow text-[#E68A6B]">دفع آمن عبر Stripe</p><h2 className="serif mt-1 text-3xl text-[#314b39]">بيانات التوصيل</h2></div>
+        <button type="button" aria-label="إغلاق" onClick={props.onClose}><X/></button>
+      </div>
+      <p className="mt-4 text-sm leading-6 text-[#68705b]">أدخل بياناتك لإنشاء رابط دفع آمن. ستنتقل إلى Stripe لإتمام الدفع بالبطاقة.</p>
+      <form onSubmit={submit} className="mt-5">
+        <div className="mb-5 rounded-2xl bg-[#e9e7d2] p-4">
+          <div className="flex justify-between text-sm"><span>{props.cart.reduce((count,line)=>count+line.quantity,0)} منتجات</span><b>{money(subtotal)}</b></div>
+          <div className="mt-3 space-y-2 border-t border-[#d7d0bc] pt-3 text-sm">
+            <p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(subtotal)}</span></p>
+            {firstOrderEligible?<><p className="flex justify-between gap-3 font-semibold text-[#9c604a]"><span>خصم الطلب الأول 30%</span><span>−{money(discount)}</span></p><p className="flex justify-between gap-3 border-t border-[#d7d0bc] pt-2 font-semibold text-[#314b39]"><span>الإجمالي بعد الخصم</span><span>{money(finalTotal)}</span></p></>:props.isSignedIn?<p className="text-xs text-[#68705b]">خصم الطلب الأول غير متاح لهذا الحساب.</p>:<p className="text-xs leading-6 text-[#68705b]">خصم 30% متاح لأول طلب للعملاء المسجّلين فقط.</p>}
+          </div>
+          <p className="mt-3 text-xs text-[#68705b]">رسوم التوصيل تُؤكد بعد الطلب. لا تُضاف ضرائب تلقائياً حالياً.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="text-xs font-semibold">الاسم الكامل<input required name="customerName" type="text" minLength={2} maxLength={120} defaultValue={getUserFullName(props.user)} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
+          <label className="text-xs font-semibold">البريد الإلكتروني<input required name="email" type="email" maxLength={254} defaultValue={props.user?.email||''} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
+          <label className="text-xs font-semibold">رقم الهاتف<input required name="phone" type="tel" minLength={6} maxLength={32} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
+          <label className="text-xs font-semibold">المدينة<input required name="city" type="text" minLength={2} maxLength={100} className="mt-2 w-full rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
+        </div>
+        <label className="mt-4 block text-xs font-semibold">العنوان بالتفصيل<textarea required name="address" minLength={5} maxLength={500} rows={3} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
+        <label className="mt-4 block text-xs font-semibold">ملاحظات (اختياري)<textarea name="notes" maxLength={1000} rows={2} className="mt-2 w-full resize-none rounded-xl border border-[#dcd5c3] bg-[#fbf7e9] px-4 py-3 text-sm font-normal outline-none focus:border-[#52765B]"/></label>
+        {error&&<p role="alert" className="mt-4 text-sm text-[#b45c45]">{error}</p>}
+        <button type="submit" disabled={checkout.isPending||props.cart.length===0} className="mt-6 w-full rounded-full bg-[#52765B] py-4 text-sm font-semibold text-[#F6F0DC] disabled:opacity-60">
+          {checkout.isPending?'جارٍ إنشاء رابط الدفع…':'إنشاء رابط الدفع والمتابعة'}
+        </button>
+      </form>
+    </section>
+  </div>;
+}
+
+function StripeReturnDialog() {
+  const search=useSearch();
+  const [location,setLocation]=useLocation();
+  const {setCart,setCartOpen}=useShopState();
+  const client=useQueryClient();
+  const params=new URLSearchParams(search);
+  const returnState=params.get('stripe_checkout');
+  const sessionId=params.get('session_id')||'';
+  const orderId=Number(params.get('order_id'));
+  const cancelToken=params.get('cancel_token')||'';
+  const isStripeReturn=location==='/'&&(returnState==='success'||returnState==='cancelled');
+  const cancelMutation=useCancelStripeCheckoutSession();
+  const [cancelResult,setCancelResult]=useState<{
+    paymentStatus:'pending'|'paid'|'failed';
+    order:{id:number;originalTotal:number;discountAmount:number;finalTotal:number};
+  }|null>(null);
+  const [cancelError,setCancelError]=useState('');
+  const cancelRequest=useCallback(()=>{
+    if(!Number.isInteger(orderId)||orderId<1||!cancelToken){
+      setCancelError('لم نتمكن من التحقق من رابط إلغاء الدفع.');
+      return;
+    }
+    setCancelError('');
+    cancelMutation.mutate({data:{orderId,cancelToken}},{
+      onSuccess:result=>setCancelResult(result),
+      onError:()=>setCancelError('تعذر تحديث حالة الدفع. أعد المحاولة قبل المتابعة.'),
+    });
+  },[cancelMutation.mutate,cancelToken,orderId]);
+  const paymentQuery=useGetStripeCheckoutStatus({sessionId:sessionId||'missing-session-id'},{
+    query:{
+      enabled:isStripeReturn&&returnState==='success'&&Boolean(sessionId),
+      retry:1,
+      refetchInterval:query=>query.state.data?.paymentStatus==='pending'?1500:false,
+    },
+  });
+  const handledSession=useRef<string|null>(null);
+
+  useEffect(()=>{
+    if(!isStripeReturn)return;
+    if(returnState==='cancelled'){
+      setCartOpen(false);
+      if(!cancelResult&&!cancelMutation.isPending&&!cancelError)cancelRequest();
+      return;
+    }
+    if(paymentQuery.data?.paymentStatus==='paid'&&sessionId&&handledSession.current!==sessionId){
+      handledSession.current=sessionId;
+      setCart([]);
+      setCartOpen(false);
+      void client.invalidateQueries({queryKey:getListOrdersQueryKey()});
+    }
+  },[cancelError,cancelMutation.isPending,cancelRequest,cancelResult,client,isStripeReturn,paymentQuery.data,returnState,sessionId,setCart,setCartOpen]);
+
+  useEffect(()=>{
+    if(cancelResult?.paymentStatus==='paid'&&handledSession.current!==cancelToken){
+      handledSession.current=cancelToken;
+      setCart([]);
+      setCartOpen(false);
+      void client.invalidateQueries({queryKey:getListOrdersQueryKey()});
+    }
+  },[cancelResult, cancelToken, client, setCart, setCartOpen]);
+
+  if(!isStripeReturn)return null;
+  const close=()=>{
+    params.delete('stripe_checkout');
+    params.delete('session_id');
+    params.delete('order_id');
+    params.delete('cancel_token');
+    const remaining=params.toString();
+    setLocation(remaining?`/?${remaining}`:'/',{replace:true});
+  };
+  const confirmedOrder=paymentQuery.data?.paymentStatus==='paid'
+    ?paymentQuery.data.order
+    :cancelResult?.paymentStatus==='paid'?cancelResult.order:null;
+  const failed=paymentQuery.data?.paymentStatus==='failed'||cancelResult?.paymentStatus==='failed';
+  const hasError=Boolean(cancelError)||paymentQuery.isError;
+  return <div className="fixed inset-0 z-[80] grid place-items-center bg-[#1d3025]/50 p-4" dir="rtl">
+    <section className="w-full max-w-[520px] rounded-[2rem] bg-[#FCFBF7] p-7 text-center shadow-xl md:p-10">
+      {confirmedOrder?<><Check className="mx-auto mb-4 rounded-full bg-[#D5DF79] p-2 text-[#314b39]" size={48}/><h2 className="serif text-3xl text-[#314b39]">شكراً لطلبك من غراس! 🌱</h2><p className="mt-4 text-sm leading-7 text-[#68705b]">تم استلام طلبك بنجاح.<br/>سيتم توصيل طلبك خلال يومين إلى ثلاثة أيام، وسيتم التواصل معك لتأكيد تفاصيل التوصيل.</p><div className="mx-auto mt-5 max-w-sm space-y-2 rounded-2xl bg-[#f6f0dc] p-4 text-sm"><p className="font-semibold text-[#314b39]">رقم الطلب {confirmedOrder.id}</p><p className="flex justify-between gap-3"><span>الإجمالي قبل الخصم</span><span>{money(confirmedOrder.originalTotal)}</span></p><p className="flex justify-between gap-3 text-[#9c604a]"><span>الخصم</span><span>−{money(confirmedOrder.discountAmount)}</span></p><p className="flex justify-between gap-3 border-t border-[#ded7c3] pt-2 font-semibold text-[#314b39]"><span>الإجمالي المدفوع</span><span>{money(confirmedOrder.finalTotal)}</span></p></div><button type="button" onClick={close} className="mt-6 w-full rounded-full bg-[#52765B] py-3.5 text-sm font-semibold text-white">متابعة التسوق</button></>:failed?<><X className="mx-auto mb-4 rounded-full bg-[#f6e5dc] p-2 text-[#9c604a]" size={48}/><h2 className="serif text-3xl text-[#314b39]">{returnState==='cancelled'?'تم إلغاء الدفع':'تعذر إتمام الدفع'}</h2><p className="mt-3 text-sm leading-7 text-[#68705b]">لم يتم تأكيد الدفع، ولن يظهر الطلب كمدفوع. يمكنك العودة إلى السلة والمحاولة مرة أخرى.</p><button type="button" onClick={close} className="mt-6 w-full rounded-full bg-[#52765B] py-3.5 text-sm font-semibold text-white">العودة إلى المتجر</button></>:hasError?<><X className="mx-auto mb-4 rounded-full bg-[#f6e5dc] p-2 text-[#9c604a]" size={48}/><h2 className="serif text-3xl text-[#314b39]">تعذر التحقق من الدفع</h2><p className="mt-3 text-sm leading-7 text-[#68705b]">{cancelError||'لم نتمكن من تأكيد حالة عملية الدفع الآن. لم نعرض رسالة نجاح.'}</p><button type="button" onClick={returnState==='cancelled'?cancelRequest:()=>void paymentQuery.refetch()} className="mt-6 w-full rounded-full border border-[#52765B] py-3.5 text-sm font-semibold text-[#52765B]">إعادة التحقق</button><button type="button" onClick={close} className="mt-3 w-full rounded-full bg-[#52765B] py-3.5 text-sm font-semibold text-white">العودة إلى المتجر</button></>:<><div className="mx-auto mb-4 h-12 w-12 animate-spin rounded-full border-4 border-[#d7d0bc] border-t-[#52765B]"/><h2 className="serif text-3xl text-[#314b39]">{returnState==='cancelled'?'جارٍ إلغاء عملية الدفع':'جارٍ تأكيد عملية الدفع'}</h2><p role="status" className="mt-3 text-sm leading-7 text-[#68705b]">{returnState==='cancelled'?'نتأكد من إلغاء الجلسة حتى تتمكن من المحاولة مجدداً.':'تم إرجاعك من Stripe. نتحقق من حفظ الدفع قبل تأكيد طلبك.'}</p></>}
+    </section>
+  </div>;
 }
 
 function SignInPage() {

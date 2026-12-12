@@ -7,6 +7,7 @@
  */
 import type { OrderConfirmationEmailStatus } from './orderConfirmationEmailStatus';
 import type { OrderItem } from './orderItem';
+import type { OrderPaymentStatus } from './orderPaymentStatus';
 
 export interface Order {
   id: number;
@@ -18,6 +19,7 @@ export interface Order {
   /** @nullable */
   notes: string | null;
   paymentMethod: string;
+  paymentStatus: OrderPaymentStatus;
   status: string;
   items: OrderItem[];
   total: number;

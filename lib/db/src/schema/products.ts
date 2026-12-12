@@ -35,6 +35,8 @@ export const productsTable = pgTable(
     level: varchar("level", { length: 40 }).notNull(),
     stock: integer("stock").notNull().default(0),
     featured: boolean("featured").notNull().default(false),
+    stripeProductId: text("stripe_product_id"),
+    stripePriceId: text("stripe_price_id"),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

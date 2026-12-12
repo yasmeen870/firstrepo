@@ -141,6 +141,16 @@ export interface OrderItem {
   unitPrice: number;
 }
 
+export type OrderPaymentStatus = typeof OrderPaymentStatus[keyof typeof OrderPaymentStatus];
+
+
+export const OrderPaymentStatus = {
+  'not-required': 'not-required',
+  pending: 'pending',
+  paid: 'paid',
+  failed: 'failed',
+} as const;
+
 export type OrderConfirmationEmailStatus = typeof OrderConfirmationEmailStatus[keyof typeof OrderConfirmationEmailStatus];
 
 
@@ -159,6 +169,7 @@ export interface Order {
   /** @nullable */
   notes: string | null;
   paymentMethod: string;
+  paymentStatus: OrderPaymentStatus;
   status: string;
   items: OrderItem[];
   total: number;
@@ -167,6 +178,92 @@ export interface Order {
   finalTotal: number;
   confirmationEmailStatus?: OrderConfirmationEmailStatus;
   createdAt: string;
+}
+
+export interface StripeCheckoutOrderInput {
+  /**
+     * @minLength 2
+     * @maxLength 120
+     */
+  customerName: string;
+  /** @maxLength 254 */
+  email: string;
+  /**
+     * @minLength 6
+     * @maxLength 32
+     */
+  phone: string;
+  /**
+     * @minLength 2
+     * @maxLength 100
+     */
+  city: string;
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  address: string;
+  /** @maxLength 1000 */
+  notes?: string;
+  /**
+     * @minItems 1
+     * @maxItems 40
+     */
+  items: OrderItemInput[];
+}
+
+export interface StripeCheckoutSession {
+  checkoutUrl: string;
+  sessionId: string;
+  orderId: number;
+}
+
+export type StripeCheckoutStatusPaymentStatus = typeof StripeCheckoutStatusPaymentStatus[keyof typeof StripeCheckoutStatusPaymentStatus];
+
+
+export const StripeCheckoutStatusPaymentStatus = {
+  pending: 'pending',
+  paid: 'paid',
+  failed: 'failed',
+} as const;
+
+export type StripeCheckoutStatusOrder = {
+  id: number;
+  originalTotal: number;
+  discountAmount: number;
+  finalTotal: number;
+};
+
+export interface StripeCheckoutStatus {
+  paymentStatus: StripeCheckoutStatusPaymentStatus;
+  order: StripeCheckoutStatusOrder;
+}
+
+export interface StripeCheckoutCancelInput {
+  /** @minimum 1 */
+  orderId: number;
+  cancelToken: string;
+}
+
+export type StripeCheckoutCancelStatusPaymentStatus = typeof StripeCheckoutCancelStatusPaymentStatus[keyof typeof StripeCheckoutCancelStatusPaymentStatus];
+
+
+export const StripeCheckoutCancelStatusPaymentStatus = {
+  pending: 'pending',
+  paid: 'paid',
+  failed: 'failed',
+} as const;
+
+export type StripeCheckoutCancelStatusOrder = {
+  id: number;
+  originalTotal: number;
+  discountAmount: number;
+  finalTotal: number;
+};
+
+export interface StripeCheckoutCancelStatus {
+  paymentStatus: StripeCheckoutCancelStatusPaymentStatus;
+  order: StripeCheckoutCancelStatusOrder;
 }
 
 export type ListProductsParams = {
@@ -187,4 +284,12 @@ export const ListProductsSort = {
   'price-desc': 'price-desc',
   rating: 'rating',
 } as const;
+
+export type GetStripeCheckoutStatusParams = {
+/**
+ * @minLength 10
+ * @maxLength 255
+ */
+sessionId: string;
+};
 

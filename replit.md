@@ -41,7 +41,8 @@
 - The 30% first-order discount is for signed-in accounts only. The API checks the customer's Supabase order history inside a per-user transaction lock and stores original, discount, and final totals; guest orders are not eligible.
 - The shop page listens for Supabase changes to products and categories, then refreshes its existing filtered queries; polling provides a fallback if the live connection drops.
 - The browser receives only the Supabase URL and publishable key. The PostgreSQL connection string stays server-side.
-- Checkout currently supports cash on delivery. Delivery charges are confirmed after submission.
+- Checkout supports cash on delivery and Stripe-hosted card sessions. Stripe order totals are calculated on the server, and first-order discounts are checked transactionally.
+- Stripe checkout remains in test mode. Automatic tax stays disabled until the Stripe account supports the store's currency and the business's tax registration is confirmed.
 - The catalog and its prices/stock are starter content; replace them with the shop's confirmed inventory before launch.
 
 ## Product
@@ -58,7 +59,7 @@
 ## Gotchas
 
 - عنوان التواصل `hello@ghiras.store` تجريبي؛ استبدله ببريد المتجر الرسمي قبل الإطلاق.
-- الدفع الإلكتروني غير مهيأ؛ واجهة الطلب توضح الدفع عند الاستلام ورسوم التوصيل بعد إرسال الطلب.
+- رسوم التوصيل تُؤكد بعد إرسال الطلب. يلزم ربط حساب Stripe يدعم KWD قبل اختبار روابط الدفع بالدينار، وتأكيد التسجيل الضريبي قبل تفعيل Stripe Tax.
 
 ## Pointers
 
