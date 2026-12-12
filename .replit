@@ -25,5 +25,8 @@ timeoutMs = 20000
 RESEND_FROM_EMAIL = "orders@gheras.com"
 GHIRAS_ORDER_NOTIFICATION_EMAIL = "jasmeenkh870@gmail.com"
 
+[userenv.production]
+STORE_ORIGIN = "https://repo-pd0h602z9-yaso-e044.vercel.app/"
+
 [nix]
 channel = "stable-25_05"
