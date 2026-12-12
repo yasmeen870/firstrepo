@@ -31,11 +31,22 @@ const router: IRouter = Router();
 const CHECKOUT_SESSION_LIFETIME_SECONDS = 30 * 60;
 
 function getStoreOrigin(): string {
+  const configuredOrigin = process.env.STORE_ORIGIN?.trim();
+  if (configuredOrigin) {
+    const parsedOrigin = new URL(configuredOrigin);
+    if (parsedOrigin.protocol !== "https:") {
+      throw new Error("STORE_ORIGIN must use HTTPS.");
+    }
+    return parsedOrigin.origin;
+  }
+
   const host =
     process.env.REPLIT_DOMAINS?.split(",")[0]?.trim() ||
     process.env.REPLIT_DEV_DOMAIN?.trim();
   if (!host) {
-    throw new Error("A Replit domain is required for Stripe Checkout redirects.");
+    throw new Error(
+      "STORE_ORIGIN or a Replit domain is required for Stripe Checkout redirects.",
+    );
   }
   return `https://${host}`;
 }
