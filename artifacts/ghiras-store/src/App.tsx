@@ -688,7 +688,34 @@ function HomePage() {
           <Link href={`/product/${storefront.featuredProducts[0].id}`} className="relative min-h-[230px] overflow-hidden no-underline md:min-h-[360px]"><img src={storefront.featuredProducts[0].image} alt={storefront.featuredProducts[0].name} className="absolute inset-0 h-full w-full object-cover"/><div className="absolute inset-0 bg-gradient-to-l from-transparent to-[#E68A6B]/40"/><span className={`absolute bottom-5 right-5 rounded-full px-4 py-2 text-xs ${isOffer(storefront.featuredProducts[0]) ? 'bg-[#E68A6B] text-[#1d3025]' : 'bg-[#F6F0DC] text-[#314b39]'}`}>{storefront.featuredProducts[0].tag || 'اختيار الموسم'}</span></Link>
         </div>
       </section> : null}
-      <section className="bg-[#52765B] py-16 text-[#F6F0DC] md:py-20"><div className="page-wrap grid gap-10 md:grid-cols-[.8fr_1.2fr] md:items-center"><div><p className="eyebrow mb-4 text-[#F2B84B]">تعلم، جرّب، انمُ</p><h2 className="serif text-4xl leading-tight md:text-5xl">بدايتك لا تحتاج<br/>إلى خبرة.</h2><p className="mt-5 max-w-sm text-sm leading-7 text-[#e0e6d1]">أدلة بسيطة من خبراء الزراعة لتتعرف على الضوء والري واختيار نباتك الأول.</p><a href="#journal" className="mt-6 inline-flex items-center gap-2 border-b border-[#F2B84B] pb-2 text-sm text-[#F2B84B] no-underline">اقرأ الدليل <ArrowLeft size={15}/></a></div>
+      <section className="relative isolate overflow-hidden bg-[#52765B] py-16 text-[#F6F0DC] md:py-20">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+          <svg focusable="false" className="hidden h-full w-full opacity-[0.10] md:block" viewBox="0 0 1440 520" preserveAspectRatio="none" fill="none">
+            <g stroke="#D5DF79" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M76 18C95 29 108 43 117 60M117 60C120 45 132 34 151 28M117 60C101 53 91 42 88 29M117 60C118 44 113 31 103 20" strokeWidth="1.6"/>
+              <path d="M88 29C98 37 107 47 117 60M151 28C139 39 127 49 117 60M103 20C110 34 114 46 117 60" strokeWidth="1.1"/>
+              <path d="M1364 18C1345 29 1332 43 1323 60M1323 60C1320 45 1308 34 1289 28M1323 60C1339 53 1349 42 1352 29M1323 60C1322 44 1327 31 1337 20" strokeWidth="1.6"/>
+              <path d="M1352 29C1342 37 1333 47 1323 60M1289 28C1301 39 1313 49 1323 60M1337 20C1330 34 1326 46 1323 60" strokeWidth="1.1"/>
+              <path d="M76 502C95 491 108 477 117 460M117 460C120 475 132 486 151 492M117 460C101 467 91 478 88 491M117 460C118 476 113 489 103 500" strokeWidth="1.6"/>
+              <path d="M88 491C98 483 107 473 117 460M151 492C139 481 127 471 117 460M103 500C110 486 114 474 117 460" strokeWidth="1.1"/>
+              <path d="M1364 502C1345 491 1332 477 1323 460M1323 460C1320 475 1308 486 1289 492M1323 460C1339 467 1349 478 1352 491M1323 460C1322 476 1327 489 1337 500" strokeWidth="1.6"/>
+              <path d="M1352 491C1342 483 1333 473 1323 460M1289 492C1301 481 1313 471 1323 460M1337 500C1330 486 1326 474 1323 460" strokeWidth="1.1"/>
+            </g>
+          </svg>
+          <svg focusable="false" className="h-full w-full opacity-[0.10] md:hidden" viewBox="0 0 400 1600" preserveAspectRatio="none" fill="none">
+            <g stroke="#D5DF79" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 14C35 23 45 36 52 53M52 53C55 40 65 31 81 26M52 53C39 47 31 38 28 27M52 53C53 41 49 30 41 21" strokeWidth="1.5"/>
+              <path d="M28 27C36 34 44 43 52 53M81 26C72 35 62 44 52 53M41 21C47 32 50 42 52 53" strokeWidth="1"/>
+              <path d="M380 14C365 23 355 36 348 53M348 53C345 40 335 31 319 26M348 53C361 47 369 38 372 27M348 53C347 41 351 30 359 21" strokeWidth="1.5"/>
+              <path d="M372 27C364 34 356 43 348 53M319 26C328 35 338 44 348 53M359 21C353 32 350 42 348 53" strokeWidth="1"/>
+              <path d="M20 1586C35 1577 45 1564 52 1547M52 1547C55 1560 65 1569 81 1574M52 1547C39 1553 31 1562 28 1573M52 1547C53 1559 49 1570 41 1579" strokeWidth="1.5"/>
+              <path d="M28 1573C36 1566 44 1557 52 1547M81 1574C72 1565 62 1556 52 1547M41 1579C47 1568 50 1558 52 1547" strokeWidth="1"/>
+              <path d="M380 1586C365 1577 355 1564 348 1547M348 1547C345 1560 335 1569 319 1574M348 1547C361 1553 369 1562 372 1573M348 1547C347 1559 351 1570 359 1579" strokeWidth="1.5"/>
+              <path d="M372 1573C364 1566 356 1557 348 1547M319 1574C328 1565 338 1556 348 1547M359 1579C353 1568 350 1558 348 1547" strokeWidth="1"/>
+            </g>
+          </svg>
+        </div>
+        <div className="page-wrap relative z-10 grid gap-10 md:grid-cols-[.8fr_1.2fr] md:items-center"><div><p className="eyebrow mb-4 text-[#F2B84B]">تعلم، جرّب، انمُ</p><h2 className="serif text-4xl leading-tight md:text-5xl">بدايتك لا تحتاج<br/>إلى خبرة.</h2><p className="mt-5 max-w-sm text-sm leading-7 text-[#e0e6d1]">أدلة بسيطة من خبراء الزراعة لتتعرف على الضوء والري واختيار نباتك الأول.</p><a href="#journal" className="mt-6 inline-flex items-center gap-2 border-b border-[#F2B84B] pb-2 text-sm text-[#F2B84B] no-underline">اقرأ الدليل <ArrowLeft size={15}/></a></div>
         <div id="journal" className="grid gap-3 sm:grid-cols-3">{[['النبتة الأولى','كيف تختار نباتاً يناسب مساحتك؟','01','first-plant'],['ضوء شرفتك','افهم الضوء قبل أن تزرع','02','balcony-light'],['ريّ بلا قلق','متى تحتاج نباتاتك للماء؟','03','watering-basics']].map(([cat,title,num,slug])=><Link href={`/guide/${slug}`} key={num} className="group rounded-2xl border border-white/20 p-5 text-[#F6F0DC] no-underline transition hover:bg-white/10"><span className="serif text-4xl text-[#D5DF79]">{num}</span><p className="mt-8 text-xs text-[#D5DF79]">{cat}</p><h3 className="mt-2 text-base leading-7">{title}</h3><span className="mt-5 flex items-center gap-2 text-xs text-[#e0e6d1]">اقرأ المقال <ArrowLeft size={13}/></span></Link>)}</div></div></section>
       <section id="about" className="page-wrap py-20 text-center md:py-28"><Leaf className="mx-auto mb-5 text-[#E68A6B]" size={27}/><p className="eyebrow mb-4 text-[#E68A6B]">عن غراس</p><h2 className="serif mx-auto max-w-3xl text-4xl leading-tight text-[#314b39] md:text-6xl">نؤمن أن العناية بالأرض تبدأ من البيت.</h2><p className="mx-auto mt-6 max-w-2xl text-base leading-8 text-[#68705b]">غراس متجر كويتي يجمع مستلزمات زراعة مختارة بعناية، ليكون لكل هاوٍ ومبتدئ ومحترف مكان يبدأ منه وينمو معه.</p><a href="mailto:hello@ghiras.store" className="mt-7 inline-flex items-center gap-2 text-sm text-[#52765B] no-underline">تواصل معنا <ArrowLeft size={15}/></a></section>
     </main><Footer/>
